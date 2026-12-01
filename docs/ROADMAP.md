@@ -2,7 +2,7 @@
 
 Every feature or function discussed, built or not. Unbuilt items stay here as notes; an item is marked
 **Dropped** (never deleted) only when the owner says so. Decisions are in [DECISIONS.md](DECISIONS.md).
-Last updated 2026-12-01.
+Last updated 2026-12-01. **Shelved** = parked on the owner's request, kept for later; **Dropped** = decided against.
 
 | Item | Status | Notes |
 |---|---|---|
@@ -13,7 +13,7 @@ Last updated 2026-12-01.
 | Pace estimate: text, then a faded extension on the bar | Built (0.11.5, 0.11.6) | Stateless; D-002 |
 | Copy diagnostics (redacted report) | Built (0.11.5) | docs/PRIVACY.md |
 | Fix: CLI not found after an update (stale `PATH`) | Built (0.11.7) | Registry `PATH` + Codex folder |
-| macOS "desktop mode": widget on the desktop layer behind windows, on every space (like the Weather widget) | Idea, proposed | Small change in `aum-platform`; needs a try on a real Mac (window level behaviour unverified) |
+| macOS "desktop mode": widget on the desktop layer behind windows, on every space (like the Weather widget) | Shelved (2026-12-01) | Owner asked to shelve it, not drop it. Notes if revived: small change in `aum-platform` (desktop window level, all spaces); behaviour unverified, needs a try on a real Mac. The WidgetKit row below is the heavier alternative |
 | Native macOS WidgetKit widget | Idea | Swift extension, needs Apple team signing and an App Group; not live; large |
 | `status.json` and `aum status` for prompts, status bars, command palette | Idea, recommended next | Foundation for the PowerToys Command Palette extension (docs/research) |
 | Smarter alerts: run-out-before-reset, per-provider thresholds, quiet hours, snooze | Idea | Builds on the stateless estimate |
