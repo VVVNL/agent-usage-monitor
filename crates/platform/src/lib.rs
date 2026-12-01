@@ -50,6 +50,55 @@ pub fn set_autostart(enabled: bool, exe: &std::path::Path) -> Result<(), String>
     imp::set_autostart(enabled, exe)
 }
 
+/// Replace `%NAME%` references (as stored in `REG_EXPAND_SZ` values such as the registry `Path`) using
+/// `lookup`. Names are not case sensitive; unknown names and a stray `%` stay exactly as written.
+pub fn expand_env_vars(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('%') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('%') {
+            Some(close) if close > 0 => match lookup(&after[..close]) {
+                Some(value) => {
+                    out.push_str(&value);
+                    rest = &after[close + 1..];
+                }
+                None => {
+                    out.push('%');
+                    rest = after;
+                }
+            },
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The machine and user `Path` values joined the way Windows builds a new process's `PATH` (machine
+/// first), with empty entries dropped. `None` when both are empty.
+pub fn join_search_paths(machine: Option<&str>, user: Option<&str>) -> Option<String> {
+    let parts: Vec<&str> = [machine, user]
+        .into_iter()
+        .flatten()
+        .flat_map(|p| p.split(';'))
+        .filter(|e| !e.trim().is_empty())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(";"))
+}
+
+/// The `PATH` Windows would give a program started right now, read from the registry (user and
+/// machine `Path`, variables expanded). A running process only has the copy it inherited when it
+/// started, which is stale after a CLI is installed later or when the app is relaunched by the
+/// installer. `None` off Windows or when nothing could be read.
+pub fn registry_path() -> Option<std::ffi::OsString> {
+    imp::registry_path().map(std::ffi::OsString::from)
+}
+
 /// The bytes `clip.exe` needs for correct text: UTF-16 little endian with a byte-order mark.
 pub fn utf16le_with_bom(text: &str) -> Vec<u8> {
     let mut out = vec![0xFF, 0xFE];
@@ -187,6 +236,24 @@ mod imp {
         TRUE
     }
 
+    pub fn registry_path() -> Option<String> {
+        use winreg::RegKey;
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+        let read = |hive, key: &str| -> Option<String> {
+            RegKey::predef(hive)
+                .open_subkey(key)
+                .and_then(|k| k.get_value::<String, _>("Path"))
+                .ok()
+        };
+        let machine = read(
+            HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        );
+        let user = read(HKEY_CURRENT_USER, "Environment");
+        super::join_search_paths(machine.as_deref(), user.as_deref())
+            .map(|joined| super::expand_env_vars(&joined, |name| std::env::var(name).ok()))
+    }
+
     pub fn installed_location() -> Option<String> {
         use winreg::RegKey;
         use winreg::enums::HKEY_CURRENT_USER;
@@ -308,6 +375,9 @@ mod imp {
     pub fn installed_location() -> Option<String> {
         None
     }
+    pub fn registry_path() -> Option<String> {
+        None
+    }
     pub fn spawn_detached(program: &std::path::Path, args: &[&str]) -> Result<(), String> {
         std::process::Command::new(program)
             .args(args)
@@ -353,6 +423,41 @@ mod tests {
     #[ignore = "replaces the clipboard"]
     fn copying_puts_the_text_on_the_clipboard() {
         copy_to_clipboard("diagnostics test · \u{1F600}\nsecond line").unwrap();
+    }
+
+    #[test]
+    fn registry_path_values_have_their_variables_expanded() {
+        let lookup = |name: &str| match name.to_ascii_uppercase().as_str() {
+            "LOCALAPPDATA" => Some(r"C:\Users\u\AppData\Local".to_owned()),
+            "SYSTEMROOT" => Some(r"C:\Windows".to_owned()),
+            _ => None,
+        };
+        assert_eq!(
+            expand_env_vars(r"%LOCALAPPDATA%\Programs\x;%SystemRoot%\System32", lookup),
+            r"C:\Users\u\AppData\Local\Programs\x;C:\Windows\System32"
+        );
+        // Names are not case sensitive, unknown variables and stray percent signs stay as written.
+        assert_eq!(
+            expand_env_vars("%localappdata%", lookup),
+            r"C:\Users\u\AppData\Local"
+        );
+        assert_eq!(expand_env_vars(r"%NOPE%\bin", lookup), r"%NOPE%\bin");
+        assert_eq!(expand_env_vars("100% sure;%", lookup), "100% sure;%");
+        assert_eq!(expand_env_vars("", lookup), "");
+    }
+
+    #[test]
+    fn machine_and_user_paths_are_joined_machine_first_without_empty_entries() {
+        assert_eq!(
+            join_search_paths(Some("C:\\m1;C:\\m2"), Some("C:\\u1;;")),
+            Some("C:\\m1;C:\\m2;C:\\u1".to_owned())
+        );
+        assert_eq!(
+            join_search_paths(None, Some("C:\\u1")),
+            Some("C:\\u1".to_owned())
+        );
+        assert_eq!(join_search_paths(Some(""), None), None);
+        assert_eq!(join_search_paths(None, None), None);
     }
 
     #[test]

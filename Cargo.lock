@@ -522,6 +522,7 @@ version = "0.11.6"
 dependencies = [
  "async-trait",
  "aum-core",
+ "aum-platform",
  "chrono",
  "chrono-tz",
  "regex",

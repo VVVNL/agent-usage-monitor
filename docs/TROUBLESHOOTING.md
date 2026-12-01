@@ -6,7 +6,7 @@ Open the settings folder from the tray menu (**Open settings folder**) to reach 
 |---|---|---|
 | No tray icon | Windows 11 hides new icons | Click the `^` arrow in the notification area and drag the icon out |
 | **Not logged in** / sign-in alert | Claude Code is not signed in, or the login expired | Run `claude` in a terminal and sign in again. The app recovers by itself within one refresh |
-| **Claude Code CLI not found** | `claude` is not on PATH for this user | Settings > Claude Code > path, e.g. `C:\Users\you\.local\bin\claude.exe` |
+| **Claude Code CLI not found** | `claude` is not on the PATH this app was started with (see the Codex row below: the next release reads the current registry `PATH` is read too) | Settings > Claude Code > path, e.g. `C:\Users\you\.local\bin\claude.exe` |
 | **Not available: …signed in with a claude.ai account** | You use an API key, which has no subscription limits | Sign in with a claude.ai account to see limits |
 | **Error: could not parse provider output** or a ⚠ "unrecognised output" row | A Claude Code update, another operating system or a different time-zone or language setting changed the wording of `/usage` | Update Agent Usage Monitor. Until then the values that still parse are shown and nothing is guessed. The error quotes the first line it could not read (only a percentage, a reset time and a time zone), which is what to include in a bug report; or run `claude -p "/usage" --no-session-persistence` yourself and copy the `Current …` lines |
 | Numbers marked **Stale** | The last refresh failed (offline, CLI error). Old values are kept on purpose | Check your network, press Refresh. Stale means older than two refresh intervals |
@@ -37,7 +37,7 @@ Open the settings folder from the tray menu (**Open settings folder**) to reach 
 
 | What you see | Why | What to do |
 |---|---|---|
-| **Codex CLI not found** | `codex` is not on PATH for this app | Settings > Codex CLI > path (Windows npm installs are `%APPDATA%\npm\codex.cmd`) |
+| **Codex CLI not found** | `codex` is not on the PATH this app was started with. A program only gets the `PATH` that existed when it started, so an app launched at login or relaunched by the installer (an update) can miss a CLI installed since. The next release also reads your current `PATH` from the registry and looks in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` (the Codex desktop app) | Update. Until then, or if it persists, set Settings > Codex CLI > path (`where codex` shows it; npm installs are `%APPDATA%\npm\codex.cmd`) |
 | **Not logged in** for Codex | Codex is not signed in | Run `codex` and sign in with ChatGPT |
 | **Not available: …ChatGPT account** | Codex uses an API key | Sign in with ChatGPT to get subscription limits |
 | **Error: unexpected rate-limit response** | A Codex update changed `app-server` | Update Agent Usage Monitor; Codex's `app-server` is labelled experimental |

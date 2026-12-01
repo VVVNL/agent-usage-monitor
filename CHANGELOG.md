@@ -2,6 +2,17 @@
 
 All notable changes. Versions before 1.0 are betas.
 
+## Unreleased
+
+- **Fixed (Windows): "Codex CLI not found" after an update, although `codex` works in a terminal.** The app
+  searched only the `PATH` it inherited when it started, which is stale when it was launched at login or
+  relaunched by the installer (a self-update) before the CLI was installed. It now also reads the current
+  user and machine `PATH` from the registry (variables expanded, searched after the process `PATH`) and
+  looks in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, where the Codex desktop app puts `codex.exe`. Applies to
+  `claude` too. Seen on a real Windows machine: `codex.exe` was only on the user `PATH` in the registry.
+  Not yet confirmed: that a stale inherited `PATH` after the 0.11.6 update was the cause on that machine
+  (the fix works with a stale `PATH`, verified natively on Windows).
+
 ## 0.11.6
 
 - **The pace estimate is drawn on the bar.** A faded extension runs from the fill to the expected end at the

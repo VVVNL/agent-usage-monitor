@@ -241,25 +241,34 @@ async fn kill_tree(_pid: u32) {}
 #[derive(Debug, Default, Clone)]
 pub struct SearchEnv {
     pub path: Option<std::ffi::OsString>,
+    /// Windows: the `PATH` a program started right now would get, read from the registry. The process
+    /// `PATH` above is only the copy inherited at start, which is stale when the app was launched at
+    /// login or by the installer before a CLI was installed. Searched after `path`.
+    pub registry_path: Option<std::ffi::OsString>,
     pub home: Option<PathBuf>,
     /// Windows `%APPDATA%` (where npm puts global shims).
     pub appdata: Option<PathBuf>,
+    /// Windows `%LOCALAPPDATA%` (where the Codex desktop app puts `codex.exe`).
+    pub local_appdata: Option<PathBuf>,
 }
 
 impl SearchEnv {
     pub fn from_process() -> Self {
         Self {
             path: std::env::var_os("PATH"),
+            registry_path: aum_platform::registry_path(),
             home: std::env::var_os("HOME")
                 .or_else(|| std::env::var_os("USERPROFILE"))
                 .map(PathBuf::from),
             appdata: std::env::var_os("APPDATA").map(PathBuf::from),
+            local_appdata: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
         }
     }
 
     /// Directories to search, in priority order: `PATH` first, then the usual install places.
     pub fn dirs(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.path.iter().flat_map(std::env::split_paths).collect();
+        dirs.extend(self.registry_path.iter().flat_map(std::env::split_paths));
         if let Some(home) = &self.home {
             dirs.push(home.join(".local/bin"));
             dirs.push(home.join(".claude/local"));
@@ -269,6 +278,9 @@ impl SearchEnv {
         }
         if let Some(appdata) = &self.appdata {
             dirs.push(appdata.join("npm"));
+        }
+        if let Some(local) = &self.local_appdata {
+            dirs.push(local.join("Programs/OpenAI/Codex/bin"));
         }
         for fixed in ["/opt/homebrew/bin", "/usr/local/bin"] {
             dirs.push(PathBuf::from(fixed));
@@ -394,6 +406,7 @@ mod tests {
             path: None,
             home: Some(h.to_path_buf()),
             appdata: None,
+            ..Default::default()
         };
         assert_eq!(
             resolve_cli_in("claude", None, &env),
@@ -426,6 +439,7 @@ mod tests {
             path: None,
             home: Some(h.to_path_buf()),
             appdata: None,
+            ..Default::default()
         };
         assert_eq!(
             resolve_cli_in("codex", None, &env),
@@ -443,6 +457,7 @@ mod tests {
             path: Some(a.path().as_os_str().to_owned()),
             home: Some(b.path().to_path_buf()),
             appdata: None,
+            ..Default::default()
         };
         assert_eq!(
             resolve_cli_in("claude", None, &env),
@@ -460,10 +475,96 @@ mod tests {
             path: None,
             home: None,
             appdata: Some(PathBuf::from("C:/Users/u/AppData/Roaming")),
+            ..Default::default()
         };
         assert!(
             env.dirs()
                 .contains(&PathBuf::from("C:/Users/u/AppData/Roaming/npm"))
         );
+    }
+
+    // ----- a stale PATH must not hide a CLI: the registry PATH and known install places count too -----
+
+    fn exe(name: &str) -> String {
+        if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
+        }
+    }
+
+    fn put(dir: &Path, name: &str) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let f = dir.join(exe(name));
+        std::fs::write(&f, "").unwrap();
+        f
+    }
+
+    #[test]
+    fn a_cli_only_on_the_registry_path_is_found() {
+        // The app was started with an old copy of PATH (autostart, or relaunched by the installer
+        // before the CLI was installed), but the user's current PATH, read from the registry, has it.
+        let live = tempfile::tempdir().unwrap();
+        let stale = tempfile::tempdir().unwrap();
+        let file = put(live.path(), "codex");
+        let env = SearchEnv {
+            path: Some(stale.path().as_os_str().to_owned()),
+            registry_path: Some(live.path().as_os_str().to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(resolve_cli_in("codex", None, &env), file);
+    }
+
+    #[test]
+    fn the_process_path_still_wins_over_the_registry_path() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let from_process = put(a.path(), "codex");
+        put(b.path(), "codex");
+        let env = SearchEnv {
+            path: Some(a.path().as_os_str().to_owned()),
+            registry_path: Some(b.path().as_os_str().to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(resolve_cli_in("codex", None, &env), from_process);
+    }
+
+    #[test]
+    fn the_codex_desktop_install_folder_is_searched_when_every_path_is_empty() {
+        // %LOCALAPPDATA%\Programs\OpenAI\Codex\bin: where the Codex app puts codex.exe (seen on a
+        // real Windows machine, where only the user PATH in the registry pointed there).
+        let local = tempfile::tempdir().unwrap();
+        let file = put(&local.path().join("Programs/OpenAI/Codex/bin"), "codex");
+        let env = SearchEnv {
+            local_appdata: Some(local.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert_eq!(resolve_cli_in("codex", None, &env), file);
+    }
+
+    /// Live, Windows only: with a stale process PATH the installed `codex` must still be found.
+    /// `$env:PATH='C:\Windows\System32'; <test exe> --ignored live_codex --nocapture`
+    #[test]
+    #[ignore = "needs Codex installed"]
+    fn live_codex_is_found_even_with_a_stale_process_path() {
+        let found = resolve_cli("codex", None);
+        println!("resolved codex to: {}", found.display());
+        assert!(
+            found.is_absolute() && found.is_file(),
+            "not found: {}",
+            found.display()
+        );
+    }
+
+    #[test]
+    fn a_custom_path_still_beats_everything() {
+        let live = tempfile::tempdir().unwrap();
+        put(live.path(), "codex");
+        let env = SearchEnv {
+            registry_path: Some(live.path().as_os_str().to_owned()),
+            ..Default::default()
+        };
+        let custom = Path::new("/somewhere/else/codex");
+        assert_eq!(resolve_cli_in("codex", Some(custom), &env), custom);
     }
 }

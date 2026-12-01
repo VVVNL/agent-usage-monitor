@@ -73,6 +73,10 @@ pub fn installed_location() -> Option<String> {
     None
 }
 
+pub fn registry_path() -> Option<String> {
+    None
+}
+
 pub fn spawn_detached(program: &Path, args: &[&str]) -> Result<(), String> {
     Command::new(program)
         .args(args)
