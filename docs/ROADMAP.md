@@ -12,7 +12,7 @@ Last updated 2026-12-01.
 | Two-gauge tray icon / macOS menu bar text, one per provider | Built (0.11.4) | |
 | Pace estimate: text, then a faded extension on the bar | Built (0.11.5, 0.11.6) | Stateless; D-002 |
 | Copy diagnostics (redacted report) | Built (0.11.5) | docs/PRIVACY.md |
-| Fix: CLI not found after an update (stale `PATH`) | Built (unreleased) | Registry `PATH` + Codex folder |
+| Fix: CLI not found after an update (stale `PATH`) | Built (0.11.7) | Registry `PATH` + Codex folder |
 | macOS "desktop mode": widget on the desktop layer behind windows, on every space (like the Weather widget) | Idea, proposed | Small change in `aum-platform`; needs a try on a real Mac (window level behaviour unverified) |
 | Native macOS WidgetKit widget | Idea | Swift extension, needs Apple team signing and an App Group; not live; large |
 | `status.json` and `aum status` for prompts, status bars, command palette | Idea, recommended next | Foundation for the PowerToys Command Palette extension (docs/research) |

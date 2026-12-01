@@ -2,7 +2,7 @@
 
 All notable changes. Versions before 1.0 are betas.
 
-## Unreleased
+## 0.11.7
 
 - **Fixed (Windows): "Codex CLI not found" after an update, although `codex` works in a terminal.** The app
   searched only the `PATH` it inherited when it started, which is stale when it was launched at login or
