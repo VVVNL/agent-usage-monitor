@@ -1,0 +1,32 @@
+# Roadmap
+
+Every feature or function discussed, built or not. Unbuilt items stay here as notes; an item is marked
+**Dropped** (never deleted) only when the owner says so. Decisions are in [DECISIONS.md](DECISIONS.md).
+Last updated 2026-12-01.
+
+| Item | Status | Notes |
+|---|---|---|
+| Claude Code and Codex usage in tray, menu bar and floating widget | Built | See README |
+| Session activity ("working / needs input") with WSL bridge | Built | Claude Code only |
+| Update notifications; Windows self-update (signed, installer copies only) | Built (0.11.3) | docs/research/auto-update.md |
+| Two-gauge tray icon / macOS menu bar text, one per provider | Built (0.11.4) | |
+| Pace estimate: text, then a faded extension on the bar | Built (0.11.5, 0.11.6) | Stateless; D-002 |
+| Copy diagnostics (redacted report) | Built (0.11.5) | docs/PRIVACY.md |
+| Fix: CLI not found after an update (stale `PATH`) | Built (unreleased) | Registry `PATH` + Codex folder |
+| macOS "desktop mode": widget on the desktop layer behind windows, on every space (like the Weather widget) | Idea, proposed | Small change in `aum-platform`; needs a try on a real Mac (window level behaviour unverified) |
+| Native macOS WidgetKit widget | Idea | Swift extension, needs Apple team signing and an App Group; not live; large |
+| `status.json` and `aum status` for prompts, status bars, command palette | Idea, recommended next | Foundation for the PowerToys Command Palette extension (docs/research) |
+| Smarter alerts: run-out-before-reset, per-provider thresholds, quiet hours, snooze | Idea | Builds on the stateless estimate |
+| Settings export / import (shared settings only, not machine-specific ones) | Idea | For people using several computers |
+| Shared-folder mode (opt-in; a folder the user already syncs): cross-computer history and activity | Idea, needs owner decision | Wanted only if cross-machine activity matters |
+| Usage history / trend chart | Idea, lower value | Local-only history is weak for multi-computer use (see D-002) |
+| Codex session activity via hooks | Idea | docs/research/session-activity.md |
+| Per-source session labels (desktop / terminal / IDE) | Idea | Needs unsupported session files |
+| Linux tray app | Idea | |
+| More providers (e.g. Gemini CLI); several Claude profiles | Idea | Only with an official local way to read limits |
+| Code signing and notarization | Idea | docs/research/signing |
+| Windows exe icon embedded in the program | Idea | Installer and shortcuts already use the icon |
+| Widget: hide when idle, global hotkey, clock vs relative reset times | Idea | |
+| Quieter polling (pause when locked or asleep) | Idea | |
+| Weekly summary notification | Idea | |
+| Telemetry, accounts, cloud sync, per-project cost from transcripts | Not planned | Against the local-first promise; not marked Dropped (no explicit owner decision) |

@@ -31,6 +31,7 @@ See [Pending verification](#pending-verification) for exactly what must be check
 | Something wrong? | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | Privacy and security | [docs/PRIVACY.md](docs/PRIVACY.md) |
 | How it works | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Roadmap and decisions | [docs/ROADMAP.md](docs/ROADMAP.md), [docs/DECISIONS.md](docs/DECISIONS.md) |
 | Releasing | [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) |
 | Website | `site/` (published to GitHub Pages, see [Website](docs/RELEASE_CHECKLIST.md#website)) |
 
