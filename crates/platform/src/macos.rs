@@ -77,9 +77,17 @@ pub fn registry_path() -> Option<String> {
     None
 }
 
+/// Start `program` in its own process group with no inherited input or output, so it keeps running
+/// after this app exits (the update helper script outlives the app it replaces).
 pub fn spawn_detached(program: &Path, args: &[&str]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
     Command::new(program)
         .args(args)
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())

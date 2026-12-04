@@ -219,19 +219,23 @@ impl MenuState {
     }
 }
 
-/// What choosing "update" does for this copy of the program: install it (Windows copy installed with
-/// the setup program, and a signing key is built in) or open the release page.
-fn update_action(installed_by_setup: bool) -> Action {
-    aum_update::action(
-        cfg!(windows),
-        installed_by_setup,
-        aum_update::public_key().is_some(),
-    )
+/// What choosing "update" does for this copy of the program: install it (this copy can be replaced in
+/// place and a signing key is built in) or open the release page.
+fn update_action(can_self_install: bool) -> Action {
+    aum_update::action(can_self_install, aum_update::public_key().is_some())
 }
 
-/// Was this copy installed by the setup program (as opposed to the portable zip)? Windows only: the
-/// installer records its folder in an uninstall entry and the running exe must live there.
-fn detect_installed_by_setup() -> bool {
+/// Can this copy replace itself in place? Windows: it was installed by the setup program (as opposed
+/// to the portable zip): the installer records its folder in an uninstall entry and the running exe
+/// must live there. macOS: it is an app bundle in a writable folder, not on a disk image and not
+/// running from a translocated copy.
+fn detect_can_self_install() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::env::current_exe()
+            .map(|exe| aum_update::macos::can_replace(&exe))
+            .unwrap_or(false)
+    }
     #[cfg(windows)]
     {
         let Some(location) = aum_platform::installed_location() else {
@@ -242,7 +246,7 @@ fn detect_installed_by_setup() -> bool {
             .and_then(|exe| exe.parent().map(|dir| aum_update::same_dir(&location, dir)))
             .unwrap_or(false)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         false
     }
@@ -253,14 +257,14 @@ fn update_menu_text(
     state: &UpdateState,
     s: &Settings,
     busy: bool,
-    installed_by_setup: bool,
+    can_self_install: bool,
 ) -> (String, bool) {
     if busy {
         return ("Checking for updates…".to_owned(), false);
     }
     match state.available(&current_version(), s.update.include_beta) {
         Some(a) => {
-            let how = match update_action(installed_by_setup) {
+            let how = match update_action(can_self_install) {
                 Action::Install => "install…",
                 Action::OpenPage => "open release page",
             };
@@ -555,11 +559,15 @@ struct App {
     /// What the update check remembers (`update.json`); nothing is downloaded or installed.
     update: UpdateState,
     update_busy: bool,
-    /// Installed with the setup program (Windows), so the update can be installed in place.
-    installed_by_setup: bool,
+    /// This copy can replace itself in place: a Windows copy installed with the setup program, or a macOS
+    /// app in a writable folder (see `detect_can_self_install`).
+    can_self_install: bool,
     install_win: Option<UpdateInstallWindow>,
-    /// Downloading, checking or handing over to the installer.
+    /// Downloading, checking or handing over to the installer (Windows) or the swap helper (macOS).
     installing: bool,
+    /// The version being installed, fixed when the download starts: the helper must expect exactly the
+    /// file that was verified, whatever a later update check says.
+    install_version: Option<String>,
     /// The install window was closed while downloading: do not run the installer afterwards.
     install_cancelled: bool,
     quit_timer: Timer,
@@ -713,7 +721,7 @@ impl App {
                     &self.update,
                     &self.settings,
                     self.update_busy,
-                    self.installed_by_setup,
+                    self.can_self_install,
                 );
                 let (menu, state) =
                     build_menu(&model, self.notice.as_deref(), &self.settings, &update);
@@ -1222,7 +1230,7 @@ impl App {
                 &self.update,
                 &self.settings,
                 self.update_busy,
-                self.installed_by_setup,
+                self.can_self_install,
             );
             m.update_item.set_text(text);
             m.update_item.set_enabled(enabled);
@@ -1380,7 +1388,7 @@ impl App {
             .update
             .available(&current_version(), self.settings.update.include_beta);
         match found {
-            Some(a) => match update_action(self.installed_by_setup) {
+            Some(a) => match update_action(self.can_self_install) {
                 Action::Install => self.open_install_window(&a),
                 Action::OpenPage => self.open_update_page(),
             },
@@ -1399,7 +1407,7 @@ impl App {
             .available(&current, self.settings.update.include_beta)
         {
             Some(a) => {
-                let button = match update_action(self.installed_by_setup) {
+                let button = match update_action(self.can_self_install) {
                     Action::Install => format!("Install {}…", a.version),
                     Action::OpenPage => "Open release page".to_owned(),
                 };
@@ -1439,10 +1447,17 @@ impl App {
         };
         win.set_heading(format!("Install version {}?", found.version).into());
         win.set_message(
-            "The installer is downloaded from this project's GitHub release and checked against \
-             the project's signature before it runs. The widget closes and starts again when it is \
-             done. Your settings are kept."
-                .into(),
+            if cfg!(target_os = "macos") {
+                "The new version is downloaded from this project's GitHub release and checked \
+                 against the project's signature before it replaces this app. The app closes and \
+                 starts again when it is done. Your settings are kept. The app is not notarized by \
+                 Apple, so macOS may ask you to confirm it the first time."
+            } else {
+                "The installer is downloaded from this project's GitHub release and checked \
+                 against the project's signature before it runs. The widget closes and starts \
+                 again when it is done. Your settings are kept."
+            }
+            .into(),
         );
         win.on_install(|| with_app(App::begin_install));
         win.on_dismiss(|| with_app(App::close_install_window));
@@ -1475,17 +1490,21 @@ impl App {
         else {
             return;
         };
-        let plan = match aum_update::plan(&found) {
+        let Some(target) = aum_update::Target::current() else {
+            return self.install_failed("updating in place is not supported on this system");
+        };
+        let plan = match aum_update::plan_for(&found, target) {
             Ok(p) => p,
             Err(e) => return self.install_failed(&e.to_string()),
         };
         self.installing = true;
         self.install_cancelled = false;
+        self.install_version = Some(found.version.to_string());
         if let Some(w) = &self.install_win {
             w.set_busy(true);
             w.set_heading(format!("Downloading version {}…", found.version).into());
             w.set_message(
-                "Downloading the installer and checking its signature. This takes a few seconds."
+                "Downloading the update and checking its signature. This takes a few seconds."
                     .into(),
             );
         }
@@ -1525,9 +1544,9 @@ impl App {
             diag(&format!("update install refused at the last check: {e}"));
             return self.install_failed(&e.to_string());
         }
-        match aum_platform::spawn_detached(&staged.setup_path, &aum_update::INSTALLER_ARGS) {
+        match self.hand_over(&staged) {
             Ok(()) => {
-                diag("update: verified installer started, closing for the update");
+                diag("update: verified update handed over, closing for it");
                 if let Some(w) = &self.install_win {
                     w.set_busy(true);
                     w.set_heading("Installing…".into());
@@ -1542,9 +1561,47 @@ impl App {
                     });
             }
             Err(e) => {
-                diag(&format!("update: could not start the installer: {e}"));
-                self.install_failed(&format!("could not start the installer ({e})"));
+                diag(&format!("update: could not start the update: {e}"));
+                self.install_failed(&format!("could not start the update ({e})"));
             }
+        }
+    }
+
+    /// Start the step that replaces this program: the silent installer on Windows, the helper
+    /// script that swaps the app bundle on macOS. Both outlive this process; the caller quits.
+    fn hand_over(&self, staged: &Staged) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            aum_platform::spawn_detached(&staged.setup_path, &aum_update::INSTALLER_ARGS)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let version = self
+                .install_version
+                .clone()
+                .ok_or("the version to install is not known")?;
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let bundle = aum_update::macos::bundle_for_exe(&exe).ok_or("not running as an app")?;
+            let work = self.paths.dir.join("updates");
+            let script = aum_update::macos::write_swap_script(&work).map_err(|e| e.to_string())?;
+            let args = aum_update::macos::SwapJob {
+                script: &script,
+                bundle: &bundle,
+                image: &staged.setup_path,
+                sha256: &staged.sha256,
+                version: &version,
+                pid: std::process::id(),
+                work: &work,
+                result: &self.paths.dir.join(aum_update::macos::RESULT_FILE),
+            }
+            .args();
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            aum_platform::spawn_detached(std::path::Path::new("/bin/sh"), &refs)
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            let _ = staged;
+            Err("updating in place is not supported on this system".to_owned())
         }
     }
 
@@ -1695,7 +1752,35 @@ fn run_inner() -> Result<(), String> {
 
     let paths = Paths::system().map_err(|e| e.to_string())?;
     // An installer left over from an update that already ran (or was abandoned) is not needed any more.
+    // macOS: an update that could not unmount its disk image leaves it mounted inside `updates/`;
+    // let it go first, or the folder cannot be deleted.
+    #[cfg(target_os = "macos")]
+    {
+        let mnt = paths.dir.join("updates").join("mnt");
+        if mnt.exists() {
+            let _ = std::process::Command::new("/usr/bin/hdiutil")
+                .arg("detach")
+                .arg(&mnt)
+                .arg("-force")
+                .arg("-quiet")
+                .status();
+        }
+    }
     let _ = std::fs::remove_dir_all(paths.dir.join("updates"));
+    // The macOS helper leaves a reason here when it could not replace the app and started the old
+    // one again. Say so once, then forget it.
+    let result_file = paths.dir.join(aum_update::macos::RESULT_FILE);
+    if let Ok(why) = std::fs::read_to_string(&result_file) {
+        let _ = std::fs::remove_file(&result_file);
+        let why = aum_core::sanitize_label(why.trim(), 160);
+        diag(&format!("update: the last update did not finish: {why}"));
+        let _ = aum_platform::toast(
+            "Update did not finish",
+            &format!(
+                "{why}. You are still on the previous version; install the new one from the release page."
+            ),
+        );
+    }
     let (settings, outcome) = aum_store::load_settings(&paths);
     let (cache, _) = aum_store::load_cache(&paths);
     if settings.launch_at_login {
@@ -1816,8 +1901,8 @@ fn run_inner() -> Result<(), String> {
         settings.poll_interval(),
     );
     let update_state = UpdateState::load(&paths);
-    let installed_by_setup = detect_installed_by_setup();
-    let update_ui = update_menu_text(&update_state, &settings, false, installed_by_setup);
+    let can_self_install = detect_can_self_install();
+    let update_ui = update_menu_text(&update_state, &settings, false, can_self_install);
     let (menu, menu_state) = build_menu(&model, notice.as_deref(), &settings, &update_ui);
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -1853,9 +1938,10 @@ fn run_inner() -> Result<(), String> {
         display_poll: Timer::default(),
         update: update_state,
         update_busy: false,
-        installed_by_setup,
+        can_self_install,
         install_win: None,
         installing: false,
+        install_version: None,
         install_cancelled: false,
         quit_timer: Timer::default(),
         update_timer: Timer::default(),
