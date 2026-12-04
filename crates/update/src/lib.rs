@@ -1,12 +1,15 @@
-//! Update notifications, without an update server.
+//! Updates, without an update server.
 //!
-//! The only thing this crate can do is find out whether GitHub lists a newer release of this
-//! program than the one running, and remember the answer. It never downloads or runs anything.
-//! Everything except the actual `curl` call is pure and unit-tested; see
+//! `check` finds out whether GitHub lists a newer release of this program than the one running, and
+//! remembers the answer. `install` downloads and verifies an update (a signed checksum list, then the
+//! file's SHA-256) and `macos` carries the helper that replaces the macOS app; nothing is run until the
+//! app shell has the user's confirmation. Everything except the actual `curl` call is pure and
+//! unit-tested; see
 //! docs/research/auto-update.md for the design and docs/PRIVACY.md for what leaves the computer.
 
 pub mod fetch;
 pub mod install;
+pub mod macos;
 pub mod release;
 pub mod state;
 pub mod sums;
@@ -20,7 +23,9 @@ use chrono::{DateTime, Utc};
 use aum_providers::runner::CommandRunner;
 
 pub use fetch::{FetchError, REPO};
-pub use install::{Action, InstallError, InstallPlan, Staged, action, plan, same_dir, stage};
+pub use install::{
+    Action, InstallError, InstallPlan, Staged, Target, action, plan, plan_for, same_dir, stage,
+};
 pub use release::SeenRelease;
 pub use state::{Available, UpdateState, release_page};
 pub use version::Version;

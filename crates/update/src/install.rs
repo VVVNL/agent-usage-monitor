@@ -50,17 +50,53 @@ pub enum InstallError {
     Io(String),
 }
 
+/// Which release file an update installs: each platform has its own file and its own signed
+/// checksum list (the Windows list is made by the Windows job, the macOS one by the macOS job).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// `agent-usage-monitor-<version>-setup.exe`, run silently.
+    WindowsSetup,
+    /// `agent-usage-monitor-<version>-macos-universal.dmg`, swapped in by a helper script.
+    MacDmg,
+}
+
+impl Target {
+    /// The target of this build; `None` where updates are only announced.
+    pub fn current() -> Option<Self> {
+        if cfg!(windows) {
+            Some(Self::WindowsSetup)
+        } else if cfg!(target_os = "macos") {
+            Some(Self::MacDmg)
+        } else {
+            None
+        }
+    }
+}
+
 /// Download links built from the repository constant and the version, never taken from the server.
 pub fn plan(found: &Available) -> Result<InstallPlan, InstallError> {
+    plan_for(found, Target::WindowsSetup)
+}
+
+pub fn plan_for(found: &Available, target: Target) -> Result<InstallPlan, InstallError> {
     // `Available.version` came from `Version::parse(tag)`; parse again so a hand-built value cannot
     // smuggle odd characters into a URL.
     let version = Version::parse(&found.tag).map_err(|_| InstallError::BadVersion)?;
-    let setup_name = format!("agent-usage-monitor-{version}-setup.exe");
+    let (setup_name, sums_name) = match target {
+        Target::WindowsSetup => (
+            format!("agent-usage-monitor-{version}-setup.exe"),
+            "SHA256SUMS.txt",
+        ),
+        Target::MacDmg => (
+            format!("agent-usage-monitor-{version}-macos-universal.dmg"),
+            "SHA256SUMS-macos.txt",
+        ),
+    };
     let base = format!("https://github.com/{REPO}/releases/download/{}", found.tag);
     Ok(InstallPlan {
         setup_url: format!("{base}/{setup_name}"),
-        sums_url: format!("{base}/SHA256SUMS.txt"),
-        sig_url: format!("{base}/SHA256SUMS.txt.sig"),
+        sums_url: format!("{base}/{sums_name}"),
+        sig_url: format!("{base}/{sums_name}.sig"),
         tag: found.tag.clone(),
         version,
         setup_name,
@@ -70,14 +106,16 @@ pub fn plan(found: &Available) -> Result<InstallPlan, InstallError> {
 /// What choosing "update" does for this copy of the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Download, verify and run the installer (after a confirmation).
+    /// Download, verify and install the update (after a confirmation).
     Install,
     /// Open the release page; the user installs by hand.
     OpenPage,
 }
 
-pub fn action(windows: bool, installed_by_setup: bool, key_configured: bool) -> Action {
-    if windows && installed_by_setup && key_configured {
+/// `can_install`: this copy can be replaced in place (a Windows copy installed with the setup
+/// program, or a macOS app in a writable folder). `key_configured`: a signing key is built in.
+pub fn action(can_install: bool, key_configured: bool) -> Action {
+    if can_install && key_configured {
         Action::Install
     } else {
         Action::OpenPage
@@ -332,18 +370,41 @@ mod tests {
     }
 
     #[test]
-    fn only_a_signed_installed_windows_copy_installs_itself() {
-        assert_eq!(action(true, true, true), Action::Install);
+    fn only_a_signed_installable_copy_installs_itself() {
+        assert_eq!(action(true, true), Action::Install);
         assert_eq!(
-            action(true, true, false),
+            action(true, false),
             Action::OpenPage,
             "no key built in: announce only"
         );
-        assert_eq!(action(true, false, true), Action::OpenPage, "portable copy");
         assert_eq!(
-            action(false, true, true),
+            action(false, true),
             Action::OpenPage,
-            "macOS and others"
+            "portable copy, or an app that cannot be replaced in place"
+        );
+    }
+
+    #[test]
+    fn the_macos_plan_uses_the_dmg_and_its_own_signed_list() {
+        let p = plan_for(&found("v0.12.0"), Target::MacDmg).unwrap();
+        assert_eq!(
+            p.setup_name,
+            "agent-usage-monitor-0.12.0-macos-universal.dmg"
+        );
+        let base = "https://github.com/VVVNL/agent-usage-monitor/releases/download/v0.12.0";
+        assert_eq!(p.setup_url, format!("{base}/{}", p.setup_name));
+        assert_eq!(p.sums_url, format!("{base}/SHA256SUMS-macos.txt"));
+        assert_eq!(p.sig_url, format!("{base}/SHA256SUMS-macos.txt.sig"));
+        // The Windows plan is unchanged.
+        assert_eq!(
+            plan(&found("v0.12.0")).unwrap(),
+            plan_for(&found("v0.12.0"), Target::WindowsSetup).unwrap()
+        );
+        let mut bad = found("v0.12.0");
+        bad.tag = "v0.12.0/../../evil".into();
+        assert_eq!(
+            plan_for(&bad, Target::MacDmg),
+            Err(InstallError::BadVersion)
         );
     }
 
@@ -507,6 +568,81 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    /// The macOS flow: its own file names and its own signed list (as made by `shasum` on the Mac).
+    fn mac_world() -> World {
+        let plan = plan_for(&found("v0.12.0"), Target::MacDmg).unwrap();
+        let setup = b"pretend disk image bytes".to_vec();
+        let hash: String = verify::sha256_bytes(&setup)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let sums = format!("{hash}  {}\n", plan.setup_name).into_bytes();
+        World {
+            plan,
+            setup,
+            sums,
+            key_seed: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_macos_disk_image_is_verified_against_the_macos_list() {
+        let w = mac_world();
+        let dir = tempfile::tempdir().unwrap();
+        let staged = stage(
+            &w.curl(),
+            Path::new("curl"),
+            &w.plan,
+            Some(public(1)),
+            dir.path(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            staged.setup_path,
+            dir.path()
+                .join("agent-usage-monitor-0.12.0-macos-universal.dmg")
+        );
+        assert_eq!(recheck(&staged), Ok(()));
+
+        // A wrong signature on the macOS list stops everything before the disk image is fetched.
+        let mut bad = mac_world();
+        bad.key_seed = 2;
+        let curl = bad.curl();
+        let dir = tempfile::tempdir().unwrap();
+        let err = stage(
+            &curl,
+            Path::new("curl"),
+            &bad.plan,
+            Some(public(1)),
+            dir.path(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, VerifyError::BadSignature.into());
+        assert!(
+            !curl.calls.lock().unwrap().contains(&bad.plan.setup_url),
+            "the disk image is not downloaded for an unproven release"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_list_without_the_macos_file_is_refused() {
+        let mut w = mac_world();
+        w.sums = format!("{}  some-other-file.dmg\n", "0".repeat(64)).into_bytes();
+        let dir = tempfile::tempdir().unwrap();
+        let err = stage(
+            &w.curl(),
+            Path::new("curl"),
+            &w.plan,
+            Some(public(1)),
+            dir.path(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, InstallError::NoEntry(w.plan.setup_name.clone()));
     }
 
     #[tokio::test]
