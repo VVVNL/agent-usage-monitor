@@ -3,7 +3,8 @@ name: Release
 # Builds every supported platform and publishes one GitHub release:
 #   Windows  tray app: installer + portable zip (also contains the `aum` command-line tool); the
 #            checksum list is signed (SHA256SUMS.txt.sig) so installed copies can update themselves
-#   macOS    tray app: universal (Apple Silicon + Intel) DMG   [skipped if SKIP_MACOS=true]
+#   macOS    tray app: universal (Apple Silicon + Intel) DMG, its checksum list signed too
+#            (SHA256SUMS-macos.txt.sig)   [skipped if SKIP_MACOS=true]
 #   Linux    `aum` command-line tool only (there is no Linux tray app yet)
 #
 # Push a tag `vX.Y.Z` that matches the version in Cargo.toml. To try the builds without
@@ -172,27 +173,36 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      # Sign the checksum list so installed copies can verify an update before running it. The secret
-      # holds an Ed25519 private key in PEM form (see docs/RELEASE_CHECKLIST.md, "Update signing key");
-      # the matching public key is compiled into the app (crates/update, PUBLIC_KEY_B64). Without the
-      # secret the release is still published, but installed copies only announce it.
-      - name: Sign SHA256SUMS.txt (update signature)
+      # Sign the checksum lists so installed copies can verify an update before running it: the
+      # Windows list (SHA256SUMS.txt) and, unless macOS was skipped, the macOS list
+      # (SHA256SUMS-macos.txt), each with its own signature file. The secret holds an Ed25519 private
+      # key in PEM form (see docs/RELEASE_CHECKLIST.md, "Update signing key"); the matching public
+      # key is compiled into the app (crates/update, PUBLIC_KEY_B64). Without the secret the release
+      # is still published, but installed copies only announce it.
+      - name: Sign the checksum lists (update signatures)
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           if [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo "::warning title=Updates not signed::The UPDATE_SIGNING_KEY secret is not set, so this release has no SHA256SUMS.txt.sig and installed copies will only announce it, not install it."
+            echo "::warning title=Updates not signed::The UPDATE_SIGNING_KEY secret is not set, so this release has no .sig files and installed copies will only announce it, not install it."
             exit 0
           fi
           umask 077
           key="$RUNNER_TEMP/update-key.pem"
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
-          openssl pkeyutl -sign -rawin -inkey "$key" -in dist/SHA256SUMS.txt -out "$RUNNER_TEMP/sums.sig"
-          base64 -w0 "$RUNNER_TEMP/sums.sig" > dist/SHA256SUMS.txt.sig
-          # Check our own signature before publishing it.
           openssl pkey -in "$key" -pubout -out "$RUNNER_TEMP/pub.pem"
-          openssl pkeyutl -verify -rawin -pubin -inkey "$RUNNER_TEMP/pub.pem" -in dist/SHA256SUMS.txt -sigfile "$RUNNER_TEMP/sums.sig"
-          rm -f "$key" "$RUNNER_TEMP/sums.sig"
+          for list in SHA256SUMS.txt SHA256SUMS-macos.txt; do
+            if [ ! -f "dist/$list" ]; then
+              echo "No dist/$list (skipped platform), nothing to sign for it."
+              continue
+            fi
+            openssl pkeyutl -sign -rawin -inkey "$key" -in "dist/$list" -out "$RUNNER_TEMP/sums.sig"
+            base64 -w0 "$RUNNER_TEMP/sums.sig" > "dist/$list.sig"
+            # Check our own signature before publishing it.
+            openssl pkeyutl -verify -rawin -pubin -inkey "$RUNNER_TEMP/pub.pem" -in "dist/$list" -sigfile "$RUNNER_TEMP/sums.sig"
+            rm -f "$RUNNER_TEMP/sums.sig"
+          done
+          rm -f "$key"
       - run: ls -l dist
       - uses: softprops/action-gh-release@v3
         with:

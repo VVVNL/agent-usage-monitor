@@ -11,6 +11,7 @@ on:
       - ".github/workflows/macos-smoke.yml"
       - "crates/app/**"
       - "crates/platform/**"
+      - "crates/update/**"
       - "packaging/macos/**"
       - "scripts/macos-bundle.sh"
   workflow_dispatch:
@@ -145,6 +146,51 @@ jobs:
           } > "$RUNNER_TEMP/open.txt" 2>&1
           cat "$RUNNER_TEMP/open.txt"
           annot "4 launch services" "$RUNNER_TEMP/open.txt"
+
+      - name: Update swap (the helper the app runs to replace itself, with the real macOS tools)
+        if: always()
+        run: |
+          set +e
+          . "$RUNNER_TEMP/annot.sh"
+          APP="$HOME/Applications-test/$APP_NAME.app"
+          if [ -n "$TAG" ]; then WANT="${TAG#v}"; else WANT="0.0.0-smoke"; fi
+          pkill -f agent-usage-monitor; sleep 2
+          WORK="$RUNNER_TEMP/upd"; mkdir -p "$WORK"
+          cp "$RUNNER_TEMP/app.dmg" "$WORK/update.dmg"
+          SHA="$(shasum -a 256 "$WORK/update.dmg" | cut -d' ' -f1)"
+          sleep 0 & DEAD=$!; wait "$DEAD"
+          FAILED=""
+          {
+            echo "== 1. wrong checksum: the installed app must stay as it is and be started again"
+            touch "$APP/Contents/Resources/OLD-MARKER"
+            /bin/sh crates/update/macos/swap.sh "$APP" "$WORK/update.dmg" "$(printf '0%.0s' $(seq 64))" "$WANT" "$DEAD" "$WORK" "$RUNNER_TEMP/update-result-1.txt"
+            echo "exit code: $? (expected 1)"
+            echo "result file: $(cat "$RUNNER_TEMP/update-result-1.txt" 2>&1)"
+            [ -e "$APP/Contents/Resources/OLD-MARKER" ] && echo "OK: old app untouched" || { echo "FAIL: old app was changed"; FAILED=1; }
+            sleep 6; pkill -f agent-usage-monitor; sleep 2
+
+            echo "== 2. good image: the app is replaced and started"
+            /bin/sh crates/update/macos/swap.sh "$APP" "$WORK/update.dmg" "$SHA" "$WANT" "$DEAD" "$WORK" "$RUNNER_TEMP/update-result-2.txt"
+            echo "exit code: $? (expected 0)"
+            echo "result file: $(cat "$RUNNER_TEMP/update-result-2.txt" 2>&1)"
+            [ -e "$APP/Contents/Resources/OLD-MARKER" ] && { echo "FAIL: old app is still there"; FAILED=1; } || echo "OK: replaced by the app from the image"
+            ls -la "$(dirname "$APP")"
+            echo "== codesign --verify of the new app"; codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 || FAILED=1
+            echo "== quarantine attribute (none expected)"; xattr -l "$APP" 2>&1
+            echo "== version"; defaults read "$APP/Contents/Info" CFBundleShortVersionString
+            sleep 12
+            echo "== running after the swap?"
+            pgrep -fl agent-usage-monitor || { echo "FAIL: NOT RUNNING"; FAILED=1; }
+            echo "== image still mounted?"; mount | grep -F "$WORK/mnt" || echo "no"
+            echo "== startup-error.txt"; find "$HOME/Library/Application Support" -name startup-error.txt -exec cat {} \; 2>&1
+            echo "FAILED=$FAILED"
+          } > "$RUNNER_TEMP/swap.txt" 2>&1
+          cat "$RUNNER_TEMP/swap.txt"
+          annot "4b update swap" "$RUNNER_TEMP/swap.txt"
+          if grep -q "^FAIL" "$RUNNER_TEMP/swap.txt"; then
+            echo "::error title=update swap::The update swap did not behave as expected. See the 4b annotation."
+            exit 1
+          fi
 
       - name: Verdict
         if: always()
