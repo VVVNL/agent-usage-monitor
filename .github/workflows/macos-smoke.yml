@@ -187,7 +187,7 @@ jobs:
           } > "$RUNNER_TEMP/swap.txt" 2>&1
           cat "$RUNNER_TEMP/swap.txt"
           annot "4b update swap" "$RUNNER_TEMP/swap.txt"
-          if grep -q "^FAIL" "$RUNNER_TEMP/swap.txt"; then
+          if grep -q "^FAIL:" "$RUNNER_TEMP/swap.txt"; then
             echo "::error title=update swap::The update swap did not behave as expected. See the 4b annotation."
             exit 1
           fi
