@@ -7,7 +7,7 @@ All notable changes. Versions before 1.0 are betas.
 - **The widget can be resized.** Drag the grip in its bottom-right corner to change the width (160 to 500 px,
   default 250); the height still follows the content. The width is saved in logical pixels, so the widget keeps
   its apparent size when it moves to a monitor with different scaling. Compact mode stays fixed at 240 px and
-  hides the grip. "Reset size" in the tray menu (Widget) restores 250 px. Text size does not change.
+  hides the grip. "Reset size" in the tray menu (Widget) restores 250 px. Text size does not change. Windows and macOS share the same code; the macOS build is compiled and lint-checked (both Apple targets) and re-applies its rounded corners and window shadow after a resize, but the drag has not been tried on a real Mac.
 
 ## 0.11.7
 

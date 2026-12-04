@@ -946,6 +946,9 @@ impl App {
             self.settings.widget_width = w;
             self.save_settings();
         }
+        // macOS: the window shadow is computed from the window's shape, so refresh it (and the
+        // rounded corners) for the new size. Harmless elsewhere.
+        self.apply_native(0);
     }
 
     fn save_position(&mut self, pos: WidgetPos) {

@@ -336,6 +336,9 @@ These were deliberately deferred and must be done before 1.0:
       (docs/RELEASE_CHECKLIST.md, "Update signing key"), a release that carries `SHA256SUMS.txt.sig`, and a newer
       release to update to: install the older setup, Settings > Updates > Check now > Install, and confirm the
       new version runs and `updates\` is cleaned up.
+- [ ] **Resizable widget on a real Mac.** Same code as Windows (grip, saved width, "Reset size"); the Windows build
+      was tried by hand. On a Mac, check that the grip drags smoothly, the rounded corners and shadow follow the
+      new size, the width is remembered and a second display with other scaling keeps the apparent size.
 - [ ] **Update check: what the user sees.** Verified: the request, answer parser and decision against this
       project's real public release list (v0.11.0, including the ETag "unchanged" answer), the one-time
       question and its answers on Windows, and the failure path. Still to do when a release newer than the
