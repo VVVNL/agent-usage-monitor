@@ -137,6 +137,20 @@ impl ActivitySettings {
     }
 }
 
+/// Normal-mode widget width in logical pixels: default, and the range the user can drag within.
+pub const WIDGET_DEFAULT_WIDTH: u32 = 250;
+pub const WIDGET_MIN_WIDTH: u32 = 200;
+pub const WIDGET_MAX_WIDTH: u32 = 500;
+
+/// Turn a width from the resize grip into a stored width. Not-a-number gives the default.
+pub fn clamp_widget_width(w: f32) -> u32 {
+    if w.is_nan() {
+        return WIDGET_DEFAULT_WIDTH;
+    }
+    (w.round()
+        .clamp(WIDGET_MIN_WIDTH as f32, WIDGET_MAX_WIDTH as f32)) as u32
+}
+
 /// User preferences. Missing fields take defaults and unknown fields are
 /// ignored, so settings files survive upgrades and downgrades.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +169,9 @@ pub struct Settings {
     /// Mouse clicks pass through the widget. Reversible from the tray menu.
     pub widget_click_through: bool,
     pub widget_pos: Option<WidgetPos>,
+    /// Width of the normal (not compact) widget in logical pixels, so it keeps its apparent size
+    /// on every monitor. Read it through `widget_width()`, which applies the limits.
+    pub widget_width: u32,
     pub claude_notify: NotifyConfig,
     /// Codex CLI is off by default: it only works if Codex is installed and signed in.
     pub codex_enabled: bool,
@@ -178,6 +195,7 @@ impl Default for Settings {
             widget_theme: Theme::Dark,
             widget_click_through: false,
             widget_pos: None,
+            widget_width: WIDGET_DEFAULT_WIDTH,
             claude_notify: NotifyConfig::default(),
             codex_enabled: false,
             codex_cli_path: None,
@@ -194,6 +212,11 @@ impl Settings {
     /// can never cause rapid polling).
     pub fn poll_interval(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.poll_interval_secs.clamp(60, 86_400))
+    }
+
+    /// Widget width with the limits applied, so a hand-edited value can never hide the widget.
+    pub fn widget_width(&self) -> u32 {
+        self.widget_width.clamp(WIDGET_MIN_WIDTH, WIDGET_MAX_WIDTH)
     }
 
     /// Opacity with the floor applied, so the widget can never be made invisible.
@@ -375,6 +398,31 @@ mod tests {
     }
 
     #[test]
+    fn widget_width_defaults_and_is_clamped() {
+        assert_eq!(Settings::default().widget_width(), WIDGET_DEFAULT_WIDTH);
+        let s = |w| Settings {
+            widget_width: w,
+            ..Settings::default()
+        };
+        assert_eq!(s(10).widget_width(), WIDGET_MIN_WIDTH);
+        assert_eq!(s(10_000).widget_width(), WIDGET_MAX_WIDTH);
+        assert_eq!(s(320).widget_width(), 320);
+        assert_eq!(clamp_widget_width(f32::NAN), WIDGET_DEFAULT_WIDTH);
+        assert_eq!(clamp_widget_width(333.6), 334);
+        assert_eq!(clamp_widget_width(-5.0), WIDGET_MIN_WIDTH);
+    }
+
+    #[test]
+    fn settings_files_without_a_width_load_the_default() {
+        let (_d, p) = paths();
+        std::fs::create_dir_all(&p.dir).unwrap();
+        std::fs::write(p.settings(), r#"{"widget_compact": true}"#).unwrap();
+        let (s, o) = load_settings(&p);
+        assert_eq!(o, LoadOutcome::Loaded);
+        assert_eq!(s.widget_width(), WIDGET_DEFAULT_WIDTH);
+    }
+
+    #[test]
     fn settings_round_trip() {
         let (_d, p) = paths();
         let s = Settings {
@@ -386,6 +434,7 @@ mod tests {
             widget_opacity_percent: 60,
             widget_theme: Theme::Light,
             widget_pos: Some(WidgetPos { x: -1500, y: 40 }),
+            widget_width: 333,
             ..Settings::default()
         };
         save_settings(&p, &s).unwrap();

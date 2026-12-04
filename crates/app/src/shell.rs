@@ -336,9 +336,11 @@ fn build_menu(
     let widget_menu = Submenu::new("Widget", true);
     let on_top = check("widget:ontop", "Always on top");
     let compact = check("widget:compact", "Compact mode");
+    let reset_size = MenuItem::with_id("widget:resetsize", "Reset size", true, None);
     let click_through = check("widget:clickthrough", "Click-through (turn off here)");
     let _ = widget_menu.append(&on_top);
     let _ = widget_menu.append(&compact);
+    let _ = widget_menu.append(&reset_size);
     let _ = widget_menu.append(&click_through);
 
     let opacity_menu = Submenu::new("Opacity", true);
@@ -742,6 +744,12 @@ impl App {
 
     fn apply_widget_settings(&mut self) {
         self.widget.set_compact(self.settings.widget_compact);
+        self.widget
+            .set_resize_min(aum_store::WIDGET_MIN_WIDTH as f32);
+        self.widget
+            .set_resize_max(aum_store::WIDGET_MAX_WIDTH as f32);
+        self.widget
+            .set_normal_width(self.settings.widget_width() as f32);
         self.widget.set_on_top(self.settings.widget_always_on_top);
         self.widget
             .global::<Pal>()
@@ -928,6 +936,15 @@ impl App {
     fn sync_menu(&self) {
         if let Some(m) = &self.menu {
             m.sync(&self.settings);
+        }
+    }
+
+    /// The user finished dragging the resize grip: remember the width (logical pixels).
+    fn on_widget_resized(&mut self, width: f32) {
+        let w = aum_store::clamp_widget_width(width);
+        if self.settings.widget_width != w {
+            self.settings.widget_width = w;
+            self.save_settings();
         }
     }
 
@@ -1574,6 +1591,11 @@ impl App {
                 self.save_settings();
                 self.apply_widget_settings();
             }
+            "widget:resetsize" => {
+                self.settings.widget_width = aum_store::WIDGET_DEFAULT_WIDTH;
+                self.save_settings();
+                self.apply_widget_settings();
+            }
             "widget:compact" => {
                 self.settings.widget_compact = !self.settings.widget_compact;
                 self.save_settings();
@@ -1724,6 +1746,7 @@ fn run_inner() -> Result<(), String> {
         });
         widget.on_refresh_requested(|| with_app(|a| a.refresh()));
         widget.on_hide_requested(|| with_app(|a| a.set_widget_visible(false)));
+        widget.on_resized(|w| with_app(|a| a.on_widget_resized(w)));
         widget.on_toggle_compact_requested(|| with_app(|a| a.on_menu("widget:compact")));
         widget.window().on_close_requested(|| {
             // e.g. Alt+F4: hide instead of quitting, and remember the choice.

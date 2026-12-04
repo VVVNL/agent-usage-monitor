@@ -151,17 +151,20 @@ mod ui {
             "Claude Code  no data",
         )];
 
-        // (name, dark, compact, sections)
-        let steps: Vec<(&str, bool, bool, Vec<SectionData>)> = vec![
-            ("dark_full", true, false, healthy.clone()),
-            ("light_full", false, false, healthy.clone()),
-            ("dark_compact", true, true, healthy),
-            ("dark_activity", true, false, busy.clone()),
-            ("light_activity", false, false, busy.clone()),
-            ("dark_compact_activity", true, true, busy),
-            ("dark_idle_sessions", true, false, idle),
-            ("dark_problem", true, false, problem),
-            ("dark_login", true, false, login),
+        // (name, dark, compact, sections, width in logical pixels)
+        let steps: Vec<(&str, bool, bool, Vec<SectionData>, f32)> = vec![
+            ("dark_full", true, false, healthy.clone(), 250.0),
+            ("light_full", false, false, healthy.clone(), 250.0),
+            ("dark_compact", true, true, healthy, 250.0),
+            ("dark_activity", true, false, busy.clone(), 250.0),
+            ("light_activity", false, false, busy.clone(), 250.0),
+            ("dark_compact_activity", true, true, busy.clone(), 250.0),
+            ("dark_idle_sessions", true, false, idle, 250.0),
+            ("dark_problem", true, false, problem, 250.0),
+            ("dark_login", true, false, login, 250.0),
+            ("dark_narrow_200", true, false, busy.clone(), 200.0),
+            ("dark_wide_500", true, false, busy.clone(), 500.0),
+            ("dark_compact_ignores_width", true, true, busy, 500.0),
         ];
         let steps = Rc::new(RefCell::new(steps.into_iter()));
         let timer = Rc::new(Timer::default());
@@ -178,9 +181,10 @@ mod ui {
                 std::fs::write(format!("{out}/{name}.size"), format!("{sw} {sh}")).unwrap();
             }
             match steps.borrow_mut().next() {
-                Some((name, dark, compact, sections)) => {
+                Some((name, dark, compact, sections, width)) => {
                     w.global::<Pal>().set_dark(dark);
                     w.set_compact(compact);
+                    w.set_normal_width(width);
                     w.set_sections(ModelRc::new(VecModel::from(sections)));
                     CURRENT.with(|c| *c.borrow_mut() = Some(name.to_owned()));
                 }

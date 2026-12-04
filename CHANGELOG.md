@@ -2,6 +2,13 @@
 
 All notable changes. Versions before 1.0 are betas.
 
+## Unreleased
+
+- **The widget can be resized.** Drag the grip in its bottom-right corner to change the width (200 to 500 px,
+  default 250); the height still follows the content. The width is saved in logical pixels, so the widget keeps
+  its apparent size when it moves to a monitor with different scaling. Compact mode stays fixed at 240 px and
+  hides the grip. "Reset size" in the tray menu (Widget) restores 250 px. Text size does not change.
+
 ## 0.11.7
 
 - **Fixed (Windows): "Codex CLI not found" after an update, although `codex` works in a terminal.** The app

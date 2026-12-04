@@ -152,13 +152,20 @@ export component Widget inherits Window {
     always-on-top: root.on-top;
     background: Pal.bg;
     // The window always takes exactly the content's size (grows and shrinks with it).
-    width: root.compact ? 240px : 250px;
+    // Compact mode is fixed; the normal width is the user's (saved in logical pixels, so the
+    // widget keeps its apparent size when it moves to a monitor with a different scaling).
+    width: root.compact ? 240px : root.normal-width;
     height: content.preferred-height;
 
     in property <[SectionData]> sections;
     in property <bool> compact: false;
+    in-out property <length> normal-width: 250px;
+    in property <length> resize-min: 200px;
+    in property <length> resize-max: 500px;
     in property <bool> on-top: true;
     callback start-drag();
+    // The user let go of the resize grip; the argument is the new width.
+    callback resized(length);
     callback refresh-requested();
     callback hide-requested();
     callback toggle-compact-requested();
@@ -227,6 +234,35 @@ export component Widget inherits Window {
             }
 
             if root.sections.length == 0: Text { text: "No providers enabled"; color: Pal.subtext; font-size: 12px; }
+        }
+
+        // Resize grip (normal mode only). Declared after the body drag area so it is on top of it.
+        // The window grows with the pointer, so each move adds only what is still missing, which
+        // settles on the pointer instead of running away.
+        grip := TouchArea {
+            visible: !root.compact;
+            x: root.width - self.width;
+            y: root.height - self.height;
+            width: 16px;
+            height: 16px;
+            mouse-cursor: MouseCursor.nwse-resize;
+            property <length> press-x;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.press-x = self.mouse-x; }
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.resized(root.normal-width); }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.normal-width = Math.clamp(root.normal-width + (self.mouse-x - self.press-x), root.resize-min, root.resize-max);
+                }
+            }
+            Path {
+                x: 4px; y: 4px; width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                commands: "M 9 1 L 1 9 M 9 5 L 5 9";
+                stroke: Pal.subtext;
+                stroke-width: 1.2px;
+            }
         }
     }
 }
