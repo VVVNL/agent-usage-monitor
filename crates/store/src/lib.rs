@@ -139,7 +139,7 @@ impl ActivitySettings {
 
 /// Normal-mode widget width in logical pixels: default, and the range the user can drag within.
 pub const WIDGET_DEFAULT_WIDTH: u32 = 250;
-pub const WIDGET_MIN_WIDTH: u32 = 200;
+pub const WIDGET_MIN_WIDTH: u32 = 160;
 pub const WIDGET_MAX_WIDTH: u32 = 500;
 
 /// Turn a width from the resize grip into a stored width. Not-a-number gives the default.
@@ -405,6 +405,10 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(s(10).widget_width(), WIDGET_MIN_WIDTH);
+        assert_eq!(
+            WIDGET_MIN_WIDTH, 160,
+            "narrower clips the header buttons (see D-006)"
+        );
         assert_eq!(s(10_000).widget_width(), WIDGET_MAX_WIDTH);
         assert_eq!(s(320).widget_width(), 320);
         assert_eq!(clamp_widget_width(f32::NAN), WIDGET_DEFAULT_WIDTH);

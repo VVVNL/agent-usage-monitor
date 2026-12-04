@@ -18,7 +18,8 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   inherited, which goes stale (login launch, installer relaunch). Reading the registry gives what a new
   program would get; a settings path still wins. Alternative: asking users to set a path (poor experience).
 - **D-006 The widget is resizable in width only, stored in logical pixels (2026-12, option A).** A grip at the
-  bottom-right corner changes the width (200-500 px); the height follows the content, and text does not scale.
+  bottom-right corner changes the width (160-500 px); the height follows the content, and text does not scale.
   Stored as logical pixels so the widget keeps its apparent size across monitors with different scaling (the
   toolkit converts per monitor); one shared width, not one per display. Compact mode is fixed. Alternatives:
-  size presets that scale text (a layout-wide scale factor; add only if people ask for larger text), or both.
+  size presets that scale text (a layout-wide scale factor; add only if people ask for larger text), or both. The 160 px minimum is the narrowest width where the header buttons and the logged-out and error
+  text still fit (checked in snapshots); at 140 px the close button is clipped.
