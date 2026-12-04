@@ -2,19 +2,20 @@
 
 Every feature or function discussed, built or not. Unbuilt items stay here as notes; an item is marked
 **Dropped** (never deleted) only when the owner says so. Decisions are in [DECISIONS.md](DECISIONS.md).
-Last updated 2026-12-01. **Shelved** = parked on the owner's request, kept for later; **Dropped** = decided against.
+Last updated 2026-12-04. **Shelved** = parked on the owner's request, kept for later; **Dropped** = decided against.
 
 | Item | Status | Notes |
 |---|---|---|
 | Claude Code and Codex usage in tray, menu bar and floating widget | Built | See README |
 | Session activity ("working / needs input") with WSL bridge | Built | Claude Code only |
-| Update notifications; Windows self-update (signed, installer copies only) | Built (0.11.3) | docs/research/auto-update.md |
+| Update notifications; Windows self-update (signed, installer copies only); macOS self-update (see below) | Built (0.11.3, Windows) | docs/research/auto-update.md |
 | Two-gauge tray icon / macOS menu bar text, one per provider | Built (0.11.4) | |
 | Pace estimate: text, then a faded extension on the bar | Built (0.11.5, 0.11.6) | Stateless; D-002 |
 | Copy diagnostics (redacted report) | Built (0.11.5) | docs/PRIVACY.md |
 | Fix: CLI not found after an update (stale `PATH`) | Built (0.11.7) | Registry `PATH` + Codex folder |
 | Widget resizable by the user: corner grip changes the width (160-500 px), saved in logical pixels so it follows the user across monitors; compact mode fixed; "Reset size" menu item | In progress (2026-12-04, unreleased) | D-006. Code and tests done; rendered at 160, 200, 250, 500 px and compact on Windows (snapshots); the drag itself and a DPI or monitor change are not yet tried on a live window. On macOS the same code runs (checked: compiles, lints, release smoke test) but the drag, shadow and rounded corners after a resize are unverified on a real Mac. Scalable text (size presets) is a separate idea, only if asked |
 | Fix: other windows covering the always-on-top widget (Windows): re-raise every 1.5 s only when a topmost window covers it | Shelved (2026-12-04) | Owner shelved it because the bug has not shown up again. Finished and tested on branch `shelved/keep-widget-on-top` (D-005 there); not released. Revive by merging that branch (docs conflict only in CHANGELOG/DECISIONS) |
+| macOS self-update: ask, then replace the app in place after checking the project's signature on the macOS checksum list and the image's SHA-256 | In progress (2026-12-04, branch `feat/macos-self-update`; D-007) | Built: signed `SHA256SUMS-macos.txt.sig`, helper script that swaps the bundle by rename and restores the old app on failure; only for apps in a writable folder, not on a disk image or translocated. Unit tested with stand-in tools; the real-tool test (macOS smoke step 4b) is set up but has not run; not yet tried on a real Mac across two releases |
 | macOS "desktop mode": widget on the desktop layer behind windows, on every space (like the Weather widget) | Shelved (2026-12-01) | Owner asked to shelve it, not drop it. Notes if revived: small change in `aum-platform` (desktop window level, all spaces); behaviour unverified, needs a try on a real Mac. The WidgetKit row below is the heavier alternative |
 | Native macOS WidgetKit widget | Idea | Swift extension, needs Apple team signing and an App Group; not live; large |
 | `status.json` and `aum status` for prompts, status bars, command palette | Idea, recommended next | Foundation for the PowerToys Command Palette extension (docs/research) |
@@ -26,7 +27,8 @@ Last updated 2026-12-01. **Shelved** = parked on the owner's request, kept for l
 | Per-source session labels (desktop / terminal / IDE) | Idea | Needs unsupported session files |
 | Linux tray app | Idea | |
 | More providers (e.g. Gemini CLI); several Claude profiles | Idea | Only with an official local way to read limits |
-| Code signing and notarization | Idea | docs/research/signing |
+| Updates: delta downloads, rollback beyond "the old app stays if anything fails", Linux CLI update | Idea | Not planned; the Linux CLI only announces releases |
+| Code signing and notarization (Windows Authenticode; macOS Developer ID and notarization, which `scripts/macos-bundle.sh` already supports when the `MACOS_*` secrets are set) | Idea | docs/research/signing |
 | Windows exe icon embedded in the program | Idea | Installer and shortcuts already use the icon |
 | Widget: hide when idle, global hotkey, clock vs relative reset times | Idea | |
 | Quieter polling (pause when locked or asleep) | Idea | |

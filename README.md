@@ -76,7 +76,12 @@ notification. "Include beta versions" is on while every 0.x release is a pre-rel
   list and the installer's SHA-256**, runs it silently (no administrator rights) and restarts. Nothing is
   downloaded or run without your click; if verification fails, nothing runs. Needs the release to carry
   `SHA256SUMS.txt.sig` and the program to have the project's public key built in.
-- **Portable zip and macOS:** the entry opens the release page and you install by hand. Details and exactly what is sent: [docs/PRIVACY.md](docs/PRIVACY.md#update-check-optional);
+- **macOS, app in a writable folder (normally `/Applications`):** the entry says "install…". After you confirm,
+  the app downloads the disk image, **verifies the signature on the release's macOS checksum list
+  (`SHA256SUMS-macos.txt.sig`) and the image's SHA-256**, then closes, replaces itself with the new app and
+  starts it. The app is not notarized, so macOS may ask you to confirm it once, as for the first install. Not
+  offered when the app runs from the disk image or straight from Downloads (macOS "translocation").
+- **Portable zip, and any copy that cannot be replaced in place:** the entry opens the release page and you install by hand. Details and exactly what is sent: [docs/PRIVACY.md](docs/PRIVACY.md#update-check-optional);
 design and later stages: [docs/research/auto-update.md](docs/research/auto-update.md).
 The check can only read public releases (a private fork would get "not found" and the check says so).
 
@@ -339,6 +344,13 @@ These were deliberately deferred and must be done before 1.0:
 - [ ] **Resizable widget on a real Mac.** Same code as Windows (grip, saved width, "Reset size"); the Windows build
       was tried by hand. On a Mac, check that the grip drags smoothly, the rounded corners and shadow follow the
       new size, the width is remembered and a second display with other scaling keeps the apparent size.
+- [ ] **Self-update on macOS, on a real Mac.** The download and verification and the swap helper (against
+      stand-in tools) are unit tested. A test of the helper against the real `hdiutil`, `ditto` and `codesign`
+      is set up in the macOS smoke test (step "4b") and has not run yet. Not yet tried on a real Mac: install
+      the current release in `/Applications` and start it from Finder (macOS 13+ "App Management" may block the swap: unknown), publish the next one (0.11.9 if nothing ships first), then
+      "Check for updates…" > "install…"; confirm the new version starts, the menu bar item returns, no
+      Gatekeeper prompt appears (or only the usual one), and `~/Library/Application Support/AgentUsageMonitor/updates`
+      is gone.
 - [ ] **Update check: what the user sees.** Verified: the request, answer parser and decision against this
       project's real public release list (v0.11.0, including the ETag "unchanged" answer), the one-time
       question and its answers on Windows, and the failure path. Still to do when a release newer than the

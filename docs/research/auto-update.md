@@ -1,7 +1,7 @@
 # Study: auto-update without an update server
 
-Status: **stage 1 (notify only) is built; stage 2 for Windows is built** (see CHANGELOG, docs/PRIVACY.md and
-the section "Stage 2 as built" below); macOS and portable installs stay notify-only. Decisions taken 2026-11-25: stage 1 go, automatic check off until enabled and asked once, channel
+Status: **stage 1 (notify only) is built; stage 2 for Windows is built; macOS self-update is built (2026-12-04)** (see CHANGELOG,
+docs/PRIVACY.md and the sections "Stage 2 as built" and "macOS self-update as built" below); the portable zip stays notify-only. Decisions taken 2026-11-25: stage 1 go, automatic check off until enabled and asked once, channel
 default `beta`, transport `curl`. Split out of the former signing-and-updates study on
 2026-11-25; code signing is in [code-signing.md](code-signing.md). Items marked *(unverified)* come from
 memory or secondary sources and must be checked before code depends on them.
@@ -143,10 +143,9 @@ Stage 2 is the only part that executes downloaded code, so it is the only part w
 
 ### Stage 3: macOS and Linux
 
-- **macOS:** notify only, with the Homebrew hint if a cask exists. In-app replacement of the `.app` is
-  possible later (verify `codesign --verify --deep --strict` and the signature above, replace the bundle,
-  relaunch) but needs write access to `/Applications`, a Developer ID signature to be clean, and a real Mac
-  to test; nothing here can be verified without one. Not planned until macOS is verified.
+- **macOS:** built, see "macOS self-update as built" below. (The original sketch said notify only until a Mac
+  and a Developer ID were available; the owner chose on 2026-12-04 to build it for the pre-release stage, with
+  ad-hoc signing and the "unidentified developer" prompt accepted.)
 - **Linux CLI:** notify only, or nothing: users manage it themselves.
 
 ### Package managers as update channels
@@ -175,6 +174,44 @@ only** (portable stays notify-only). Choices that differ from the sketch above:
   "nothing changes if verification fails", portable and macOS in-place updates.
 - Verified by tests with a scripted `curl` (tampered list, wrong key, swapped installer, redirects, size caps,
   no key) and on Windows against GitHub only after the first signed release exists (see README pending list).
+
+## macOS self-update as built
+
+Decisions (2026-12-04): separate signature for the macOS list (`SHA256SUMS-macos.txt.sig`, same key; the
+Windows list and clients are unchanged), same behaviour as Windows (ask, then install; release page as the
+fallback), no Developer ID or notarization yet.
+
+- Files: `agent-usage-monitor-<v>-macos-universal.dmg`, `SHA256SUMS-macos.txt`, `SHA256SUMS-macos.txt.sig`.
+  `install::plan_for(found, Target::MacDmg)` builds the URLs; `stage` is shared with Windows, so the signed list
+  is checked before the image is downloaded and the image's hash is compared with the signed entry.
+- Eligible copy (`macos::can_replace`): running as `<name>.app/Contents/MacOS/<binary>`, not under `/Volumes`
+  (a mounted image), not under an `AppTranslocation` path (an app opened straight from Downloads runs from a
+  throwaway copy), and its folder is writable (a probe file). Otherwise the entry opens the release page.
+- Swap (`crates/update/macos/swap.sh`, embedded in the program, run detached by `/bin/sh` after the app quits):
+  wait for the app's pid, re-hash the image, `hdiutil attach -readonly -nobrowse`, `ditto` the app to
+  `.aum-update-new.app` next to the old one (same volume, so the swap is two renames), unmount, check
+  `codesign --verify --deep --strict`, the version and the bundle identifier (read with `PlistBuddy`, which
+  parses the file itself), stop if a leftover `.aum-update-*.app` from an earlier update is still there, rename
+  old to `.aum-update-old.app`, rename new into place (a signal in between puts the old app back), `open` it,
+  delete the old one. The test hooks (`AUM_*`) are only honoured with `AUM_SWAP_TEST=1`. The version the helper
+  expects is the one fixed when the download started. Any failure restores the old app,
+  starts it and writes the reason to `update-result.txt` in the settings folder, shown once at the next start.
+- Gatekeeper: files fetched with `curl` should get no quarantine attribute, so the replaced app should not be
+  assessed again (the first install from the DMG still asks, as today). Expected, not yet observed on a Mac:
+  the macOS smoke test step prints the attribute and `codesign --verify` of the replaced app to check it.
+- Verified (run locally on Linux, and natively on Windows for the platform-neutral part): unit tests for the
+  plan, staging, eligibility and the script against stand-in tools (success, bad checksum, wrong version,
+  another app, bad signature, unmountable image, old app still running). Set up but **not yet run**: the real
+  helper against the real `hdiutil`, `ditto` and `codesign` on a macOS runner (macOS smoke test step "4b",
+  which runs on pushes touching `crates/update`). Not verified: a full update on a real Mac from two published
+  releases.
+- Known risk, not tested: macOS 13 and later can block a process from changing or deleting another app's bundle
+  ("App Management" privacy setting). Whether that applies to an ad-hoc signed app replacing itself in
+  `/Applications` is unknown; the CI runner (which uses `~/Applications-test`) cannot show it. If it applies the
+  swap fails safely and the old app is started again with the reason; the first real-Mac test should be done with
+  the app in `/Applications`, launched from Finder.
+- Not done: notarization or a Developer ID (a notarized app would also pass Gatekeeper when quarantined),
+  delta updates, rollback beyond "the old app stays if anything fails", Linux.
 
 ## Implementation outline
 

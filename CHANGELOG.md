@@ -2,6 +2,18 @@
 
 All notable changes. Versions before 1.0 are betas.
 
+## Unreleased
+
+- **macOS self-update.** A macOS app in a writable folder (normally `/Applications`) now offers
+  "Update available: X — install…" like the Windows installer copies. After you confirm, the app downloads the
+  disk image, verifies the project's signature on the release's macOS checksum list and the image's SHA-256,
+  quits, and a helper replaces the app, checks its code signature, version and bundle identifier, and starts the
+  new version; if anything fails the old app stays and a notification at the next start says why. The release
+  workflow now also signs `SHA256SUMS-macos.txt` (`SHA256SUMS-macos.txt.sig`, same key). Not offered when the app
+  runs from the disk image or from Downloads. The app is still not notarized (no Apple signing secrets are set), so macOS may show its usual
+  "unidentified developer" prompt. The swap is tested with stand-in tools; a test against the real macOS tools
+  is added to the macOS smoke test in CI and has not run yet; not yet tried on a real Mac across two releases.
+
 ## 0.11.8
 
 - **The widget can be resized.** Drag the grip in its bottom-right corner to change the width (160 to 500 px,

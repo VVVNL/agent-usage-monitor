@@ -44,7 +44,8 @@ Use for every release. Tick each box in the release PR.
 
 - [ ] `SKIP_MACOS` is not set (see CI notes below), and the
       release workflow produced `agent-usage-monitor-<version>-macos-universal.dmg` and
-      `SHA256SUMS-macos.txt`.
+      `SHA256SUMS-macos.txt` and `SHA256SUMS-macos.txt.sig` (unless the update signing secret is missing);
+      `shasum -a 256 -c SHA256SUMS-macos.txt` passes next to the downloaded DMG.
 - [ ] On Apple Silicon **and** an Intel Mac (or Rosetta): right-click > Open works; menu bar item shows
       real limits within 30 seconds; no Dock icon; widget placed top-right below the menu bar;
       Esc/R; opacity; always-on-top; test notification; launch at login survives a reboot; Quit leaves
@@ -82,8 +83,9 @@ Use for every release. Tick each box in the release PR.
 
 ## Update signing key
 
-Installed Windows copies update themselves only from a release whose `SHA256SUMS.txt` is signed with the
-project's Ed25519 key (`SHA256SUMS.txt.sig`, made by the publish job of `release.yml`). The private key is the
+Installed Windows copies and macOS apps update themselves only from a release whose checksum list is signed with
+the project's Ed25519 key (`SHA256SUMS.txt.sig` for Windows and `SHA256SUMS-macos.txt.sig` for macOS, made by the
+publish job of `release.yml` with the same key). The private key is the
 GitHub secret `UPDATE_SIGNING_KEY`; the public key is compiled into the app (`PUBLIC_KEY_B64` in
 `crates/update/src/lib.rs`). Without either, releases still publish, installed copies only announce them.
 
@@ -98,8 +100,9 @@ openssl pkey -in update-signing.pem -pubout -outform DER | tail -c 32 | base64 -
    `UPDATE_SIGNING_KEY`, value the whole contents of `update-signing.pem` (including the BEGIN/END lines).
 2. Put the printed base64 string in `PUBLIC_KEY_B64`, commit, release. Keep `update-signing.pem` in a password
    manager or offline; delete the local copy once stored.
-3. After each release: the Releases page lists `SHA256SUMS.txt.sig` next to `SHA256SUMS.txt`
-   (the publish job warns "Updates not signed" if the secret is missing).
+3. After each release: the Releases page lists `SHA256SUMS.txt.sig` next to `SHA256SUMS.txt` and
+   `SHA256SUMS-macos.txt.sig` next to `SHA256SUMS-macos.txt` (the publish job warns "Updates not signed" if the
+   secret is missing; the macOS pair is absent when macOS was skipped).
 
 Trade-off, stated plainly: the key lives in CI, so someone who controls the repository or its workflows can
 sign a malicious installer. It protects against a tampered or swapped release file, not against a compromised
@@ -113,6 +116,9 @@ users to install it by hand once (the app still announces it).
 **Testing an update end to end** needs two real releases (the running one and a newer one), for example 0.11.3
 installed and 0.11.4 published: run the setup of the older one, turn on Settings > Updates, click Check now,
 Install, and confirm the new version is running (`Settings` shows it) and `updates\` is gone.
+On macOS: put the older app in `/Applications`, turn on Settings > Updates, choose "Check for updates…" >
+"install…", and confirm the new version starts, the menu bar item returns and `updates/` in the settings
+folder is gone (see the README pending item for what else to look at).
 
 ## Website
 

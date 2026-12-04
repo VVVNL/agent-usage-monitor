@@ -23,3 +23,12 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   toolkit converts per monitor); one shared width, not one per display. Compact mode is fixed. Alternatives:
   size presets that scale text (a layout-wide scale factor; add only if people ask for larger text), or both. The 160 px minimum is the narrowest width where the header buttons and the logged-out and error
   text still fit (checked in snapshots); at 140 px the close button is clipped.
+- **D-007 macOS updates itself with a helper script and a separately signed checksum list (2026-12).** Same
+  trust as Windows (Ed25519 over the release's checksum list, then the file's SHA-256), but the macOS list is a
+  separate file with its own `.sig`, so Windows clients and releases are unchanged. The swap runs in a short
+  `/bin/sh` script after the app quits (the running app cannot replace itself); it re-hashes the image, copies the
+  new app next to the old one, verifies code signature, version and bundle id, and swaps by rename, restoring
+  the old app on any failure. Only for apps in a writable folder, not on a disk image or translocated. No
+  Developer ID or notarization yet (none of the `MACOS_*` signing secrets is set; the owner accepts the "unidentified developer" prompt for the pre-release
+  stage). Alternatives: Sparkle (a second packaging and appcast system, needs hosting), a combined signed list
+  (would change what Windows clients read), a `.app.zip` asset instead of the DMG (an extra release file).

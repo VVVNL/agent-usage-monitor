@@ -71,10 +71,10 @@ To see what a failing start says, run the app from Terminal:
   section of `settings.json`.
 - Every failure is written to `diagnostics.log` ("update check failed: …"); `update.json` holds the last one.
 
-### Installing an update (Windows)
+### Installing an update (Windows and macOS)
 
-The entry only says "install…" on a copy installed with the setup program, in a release that carries a
-signature. Otherwise it opens the release page. If the install window reports a problem, **nothing was
+The entry only says "install…" on a Windows copy installed with the setup program or a macOS app in a writable
+folder, in a release that carries a signature. Otherwise it opens the release page. If the install window reports a problem, **nothing was
 changed**; install from the release page by hand. What the messages mean:
 
 | Message | Meaning |
@@ -85,7 +85,13 @@ changed**; install from the release page by hand. What the messages mean:
 | "download failed: …" | Network problem, `curl` missing, or the release has no such file |
 | "redirected away from GitHub" | The download was sent to a host outside GitHub; refused |
 
-Leftovers: the downloaded installer lives in `updates\` in the settings folder and is deleted at the next start.
+Leftovers: the downloaded installer lives in `updates\` (macOS: `updates/`) in the settings folder and is deleted at the next start.
+
+macOS: if the app closes and starts again as the old version, a notification at the next start says why. Typical
+reasons: "could not copy the new version" (the app's folder is not writable: move the app to `/Applications` or
+`~/Applications`, or update by hand), "the new version's code signature is not valid" or "the downloaded file's
+checksum changed" (damaged download; try again). "Install…" does not appear when the app runs from the disk
+image or from Downloads: drag it into `/Applications` and start it from there.
 
 ## Starting over
 

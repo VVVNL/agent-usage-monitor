@@ -14,7 +14,9 @@ Agent Usage Monitor is local-first and read-only.
   running distribution, `wsl.exe -d <name> --exec sh -c <fixed script> sh <path>` where the script is a
   constant that only looks for `claude` and runs `claude agents --json`. Nothing you type is
   interpolated into it.
-- macOS only: `osascript` to show a notification, and `open` to open the settings folder.
+- macOS only: `osascript` to show a notification, and `open` to open the settings folder. Only after you
+  confirm an update (see below) the update helper also runs `/bin/sh`, `hdiutil`, `ditto`, `codesign`,
+  `defaults`, `shasum` and `open`.
 
 **What it reads.** The limit lines of `/usage` and, from `auth status`, only `loggedIn`,
 `authMethod`, `subscriptionType` and `loginExpiresAt`. From Codex: the account type and plan, and the
@@ -88,9 +90,9 @@ even with the daily check off.
   question can be answered "unchanged", the tags seen, the last error). Delete it any time.
 - **What it does with a newer version:** shows "Update available: X" in the tray menu and one notification.
   Choosing it opens the release page in your browser, **except** on a Windows copy installed with the setup
-  program (see below). The check itself never downloads, installs or runs anything.
+  program or a macOS app in a writable folder (see below). The check itself never downloads, installs or runs anything.
 
-### Installing an update (Windows, setup-installed copies only)
+### Installing an update (setup-installed Windows copies and macOS apps)
 
 Only after you choose "Update available: X — install…" and confirm "Install now". Then, still through `curl`
 and only from `github.com` and GitHub's own download hosts over HTTPS:
@@ -103,8 +105,16 @@ and only from `github.com` and GitHub's own download hosts over HTTPS:
    itself; the installer replaces the program in your user folder and starts the new version. No
    administrator rights. Settings and cache are kept.
 
-The downloads go to `updates\` in the settings folder and are deleted afterwards. Closing the window while it
-downloads cancels the install. The portable zip and macOS only open the release page. Nothing about your usage
-is sent.
+The downloads go to `updates\` (macOS: `updates/`) in the settings folder and are deleted afterwards. Closing the window while it
+downloads cancels the install. The portable zip only opens the release page. Nothing about your usage is sent.
+
+**macOS** works the same way with its own files: `SHA256SUMS-macos.txt` and `SHA256SUMS-macos.txt.sig`, then
+the universal `.dmg`. After you confirm, the app quits and a small helper script (`updates/swap.sh`, written
+from the program's own text, run by `/bin/sh`) hashes the image again, mounts it read-only, copies the new app
+next to the old one, checks its code signature, version and bundle identifier, swaps the two, starts the new
+app and deletes the old one. If anything fails the old app stays (or is put back) and is started again, and
+the reason is shown once as a notification at the next start. It needs no administrator rights when the app's
+folder is writable by you. Files downloaded this way should carry no quarantine mark (`curl` does not set one; not yet
+observed on a Mac); the app is not notarized (no Apple Developer ID or notarization secrets are set yet).
 - Frequency: at most once every 24 hours, plus your own clicks (at most one request a minute). Installing
   an update makes three more requests (two small files and the installer), only when you ask.

@@ -12,8 +12,10 @@ crates/
               launch at login, notifications (Windows: Win32/registry/WinRT; macOS: AppKit/LaunchAgent/osascript)
   update      optional "is there a newer release?" check: GitHub release list via the system `curl`,
               version rules, throttling, remembered result; and, for setup-installed Windows copies, the
-              verified download of the installer (signed checksum list + SHA-256, Ed25519). The pure logic is
-              tested with a scripted `curl`; the shell only runs the installer after the user confirms
+              verified download of the installer or macOS disk image (signed checksum list + SHA-256, Ed25519); on macOS
+              also `macos.rs` and `macos/swap.sh`, the helper that replaces the app bundle after the app quits. The pure
+              logic is tested with a scripted `curl`, the helper with stand-in tools; the shell only runs either after
+              the user confirms
   cli         `aum`, a headless runner
 ```
 

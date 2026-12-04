@@ -32,8 +32,11 @@ Get-FileHash .\agent-usage-monitor-<version>-setup.exe -Algorithm SHA256
 
 Turn on **Settings > Updates > Check for new versions once a day** (or click **Check now**). A copy installed
 with the setup program offers "Update available: X — install…"; confirm and it downloads, verifies and installs
-the new version by itself. The portable zip and macOS open the release page instead. See
-[PRIVACY.md](PRIVACY.md#installing-an-update-windows-setup-installed-copies-only) for exactly what happens.
+the new version by itself. On macOS the same entry appears when the app is in a writable folder such as
+`/Applications` (it replaces the app and starts it again; macOS may ask you to confirm it, as the app is not
+notarized). The portable zip, an app running from the disk image or from Downloads, and any other copy open the
+release page instead. See [PRIVACY.md](PRIVACY.md#installing-an-update-setup-installed-windows-copies-and-macos-apps)
+for exactly what happens.
 
 ## Option B: portable
 
@@ -59,6 +62,8 @@ Download `agent-usage-monitor-<version>-windows-x64-portable.zip`, unzip anywher
 4. Requirements: Claude Code (and/or Codex CLI) installed and signed in, macOS 11 or later.
    If the app says the CLI was not found, set its path in **Settings…**.
 5. Notifications appear as coming from **Script Editor**; allow them when macOS asks.
+6. Later versions can be installed from inside the app when it sits in `/Applications` (the prompt in step 2
+   is only for the first install): see [Updating](#updating).
 
 Settings live in `~/Library/Application Support/AgentUsageMonitor/config`. Uninstall: turn off
 *Launch at login*, quit, delete the app and that folder.
