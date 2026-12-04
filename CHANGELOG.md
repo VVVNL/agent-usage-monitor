@@ -2,7 +2,7 @@
 
 All notable changes. Versions before 1.0 are betas.
 
-## Unreleased
+## 0.11.8
 
 - **The widget can be resized.** Drag the grip in its bottom-right corner to change the width (160 to 500 px,
   default 250); the height still follows the content. The width is saved in logical pixels, so the widget keeps
