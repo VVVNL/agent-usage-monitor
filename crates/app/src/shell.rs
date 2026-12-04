@@ -54,6 +54,8 @@ const SAVE_POS_DELAY: Duration = Duration::from_millis(600);
 /// or out does not always produce a window event (when the widget is not touched by the change),
 /// and the comparison is a handful of cheap system calls.
 const DISPLAY_POLL: Duration = Duration::from_secs(2);
+/// How often the widget checks that nothing topmost covers it (see `aum_platform::zorder`).
+const KEEP_TOP_POLL: Duration = Duration::from_millis(1500);
 /// Logical size used to place the widget before its real size is known.
 const ESTIMATED_SIZE: (f32, f32) = (250.0, 170.0);
 
@@ -552,6 +554,7 @@ struct App {
     settle: Timer,
     /// Watches the monitor layout while the widget is visible (see `DISPLAY_POLL`).
     display_poll: Timer,
+    keep_top: Timer,
     /// What the update check remembers (`update.json`); nothing is downloaded or installed.
     update: UpdateState,
     update_busy: bool,
@@ -763,6 +766,34 @@ impl App {
             });
     }
 
+    /// The native window handle as an integer (HWND on Windows, NSView on macOS), if the window exists.
+    fn native_handle(&self) -> Option<isize> {
+        self.widget
+            .window()
+            .with_winit_window(|ww| {
+                let handle = ww.window_handle().ok()?;
+                match handle.as_raw() {
+                    #[cfg(windows)]
+                    RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+                    #[cfg(target_os = "macos")]
+                    RawWindowHandle::AppKit(h) => Some(h.ns_view.as_ptr() as isize),
+                    _ => None,
+                }
+            })
+            .flatten()
+    }
+
+    /// With "always on top" on, raise the widget again when another visible topmost window covers
+    /// it or it lost the topmost flag. Does nothing otherwise, and never takes focus.
+    fn keep_widget_on_top(&self) {
+        if !self.settings.widget_always_on_top || !self.settings.widget_visible {
+            return;
+        }
+        if let Some(native) = self.native_handle() {
+            aum_platform::keep_on_top(native);
+        }
+    }
+
     /// Native tweaks that need the OS window. Retried briefly if it does not exist yet.
     fn apply_native(&mut self, attempts_left: u8) {
         let opacity = self.settings.opacity_percent();
@@ -919,6 +950,10 @@ impl App {
             .start(TimerMode::Repeated, DISPLAY_POLL, || {
                 with_app(App::check_display_layout)
             });
+        // A topmost request is made once; other topmost windows can still end up above the widget.
+        self.keep_top.start(TimerMode::Repeated, KEEP_TOP_POLL, || {
+            with_app(|a| a.keep_widget_on_top())
+        });
     }
 
     fn set_widget_visible(&mut self, visible: bool) {
@@ -928,6 +963,7 @@ impl App {
             self.show_widget();
         } else {
             self.display_poll.stop();
+            self.keep_top.stop();
             let _ = self.widget.hide();
         }
         self.sync_menu();
@@ -1851,6 +1887,7 @@ fn run_inner() -> Result<(), String> {
         retry: Timer::default(),
         settle: Timer::default(),
         display_poll: Timer::default(),
+        keep_top: Timer::default(),
         update: update_state,
         update_busy: false,
         installed_by_setup,

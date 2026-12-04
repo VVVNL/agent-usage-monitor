@@ -2,6 +2,17 @@
 
 All notable changes. Versions before 1.0 are betas.
 
+## Unreleased
+
+- **Fixed (Windows): other windows could cover the always-on-top widget.** "Always on top" was requested once
+  when the widget opened. Windows keeps topmost windows in their own order (the one used last is highest), so
+  another topmost app (a dock, a clipboard tool, an overlay) could end up above the widget, and the flag could
+  be lost. The app now checks every 1.5 s and, only when a visible topmost window overlaps the widget (or the
+  flag was lost), raises it again without taking focus. It never fights the taskbar or its own windows. Seen on
+  a real machine: a dock (`PowerDock`) and the taskbars were above the widget. The decision logic is in
+  `aum_platform::zorder` (tested); verified natively on Windows by covering the real widget with a topmost
+  window and checking the order before and after. macOS unchanged.
+
 ## 0.11.8
 
 - **The widget can be resized.** Drag the grip in its bottom-right corner to change the width (160 to 500 px,

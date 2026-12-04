@@ -4,6 +4,7 @@
 //! anywhere.
 
 pub mod mac_text;
+pub mod zorder;
 
 use aum_store::Rect;
 
@@ -11,6 +12,13 @@ use aum_store::Rect;
 /// `handle` is the native window handle (Windows: HWND, macOS: NSView pointer) as an integer.
 pub fn set_opacity(handle: isize, percent: u8) -> bool {
     imp::set_opacity(handle, percent.clamp(30, 100))
+}
+
+/// Keep an always-on-top window on top: if another visible topmost window covers part of it, or it
+/// lost its topmost flag, raise it again (without taking focus) and return true. Returns false when
+/// nothing needed doing. Windows only; elsewhere a no-op. See [`zorder`] for the rules.
+pub fn keep_on_top(handle: isize) -> bool {
+    imp::keep_on_top(handle)
 }
 
 /// Ask the OS for rounded corners (Windows 11 only; elsewhere returns false).
@@ -207,6 +215,72 @@ mod imp {
         }
     }
 
+    pub fn keep_on_top(hwnd: isize) -> bool {
+        use super::zorder::{StackEntry, needs_raise};
+        use windows_sys::Win32::Foundation::{BOOL, RECT};
+        use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
+            IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WS_EX_TOPMOST,
+        };
+
+        unsafe extern "system" fn collect_stack(h: HWND, data: LPARAM) -> BOOL {
+            // SAFETY: `data` is the `&mut Vec` passed below, valid for the whole EnumWindows call;
+            // every other call is a read-only query on a handle the OS just gave us.
+            unsafe {
+                let out = &mut *(data as *mut Vec<StackEntry>);
+                let mut rect: RECT = std::mem::zeroed();
+                GetWindowRect(h, &mut rect);
+                let mut class = [0u16; 64];
+                let n = GetClassNameW(h, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+                let mut cloaked: u32 = 0;
+                DwmGetWindowAttribute(
+                    h,
+                    DWMWA_CLOAKED as u32,
+                    &mut cloaked as *mut u32 as *mut _,
+                    size_of::<u32>() as u32,
+                );
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(h, &mut pid);
+                out.push(StackEntry {
+                    id: h as isize,
+                    class: String::from_utf16_lossy(&class[..n]),
+                    rect: (rect.left, rect.top, rect.right, rect.bottom),
+                    visible: IsWindowVisible(h) != 0,
+                    cloaked: cloaked != 0,
+                    topmost: GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0,
+                    own: pid == GetCurrentProcessId(),
+                });
+            }
+            TRUE
+        }
+
+        let mut stack: Vec<StackEntry> = Vec::new();
+        // SAFETY: the callback only runs during this call and `stack` outlives it.
+        unsafe {
+            EnumWindows(
+                Some(collect_stack),
+                &mut stack as *mut Vec<StackEntry> as LPARAM,
+            );
+        }
+        if !needs_raise(&stack, hwnd) {
+            return false;
+        }
+        // SAFETY: plain Win32 call on our own window handle; a stale handle makes it fail.
+        unsafe {
+            SetWindowPos(
+                hwnd as HWND,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            ) != 0
+        }
+    }
+
     pub fn round_corners(hwnd: isize) -> bool {
         let pref: i32 = DWMWCP_ROUND;
         // SAFETY: `pref` outlives the call and the size matches its type.
@@ -372,6 +446,9 @@ mod imp {
     pub fn monitors() -> Vec<Rect> {
         Vec::new()
     }
+    pub fn keep_on_top(_: isize) -> bool {
+        false
+    }
     pub fn installed_location() -> Option<String> {
         None
     }
@@ -458,6 +535,17 @@ mod tests {
         );
         assert_eq!(join_search_paths(Some(""), None), None);
         assert_eq!(join_search_paths(None, None), None);
+    }
+
+    /// Live, Windows only, needs a running widget: `AUM_TEST_HWND=<widget hwnd> <test exe> --ignored
+    /// live_keep_on_top`. A covering topmost window must be raised over, and a second call must find
+    /// nothing to do.
+    #[test]
+    #[ignore = "needs a running widget and a covering topmost window"]
+    fn live_keep_on_top_raises_the_widget_once() {
+        let hwnd: isize = std::env::var("AUM_TEST_HWND").unwrap().parse().unwrap();
+        assert!(keep_on_top(hwnd), "expected the widget to be raised");
+        assert!(!keep_on_top(hwnd), "nothing should be left to do");
     }
 
     #[test]

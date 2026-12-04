@@ -126,6 +126,8 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
   is stale or something is wrong. Drag anywhere to move it; the position is remembered and restored
   only if enough of it is still on a connected monitor. `Esc` hides it, `R` or `F5` refreshes.
   Modes: compact (one line), dark/light, opacity 30-100%, always-on-top, click-through. Drag the corner grip to change the width (menu: Widget > Reset size).
+  On Windows, always-on-top is kept up: if another topmost window (a dock, an overlay) ends up covering the
+  widget, it is raised again within about 1.5 s without taking focus; the taskbar is never covered.
   There is no taskbar button.
 - **Pace estimate** (in the full widget): from one reading alone, "35% used, resets in 4h 04m" says how much
   of the window has gone (the session is 5 hours, the weekly limit 7 days). The bar shows it as a **faded

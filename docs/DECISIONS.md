@@ -17,6 +17,11 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
 - **D-004 Find CLIs through the live registry `PATH` on Windows (2026-12).** A process only has the `PATH` it
   inherited, which goes stale (login launch, installer relaunch). Reading the registry gives what a new
   program would get; a settings path still wins. Alternative: asking users to set a path (poor experience).
+- **D-005 Re-assert "always on top" on a timer, only when covered (2026-12).** Windows orders topmost windows
+  among themselves, so asking once is not enough. Every 1.5 s the app reads the window stack and raises the
+  widget (no focus) if a visible, non-cloaked topmost window overlaps it or the flag is lost; the taskbar and
+  the app's own windows are never fought. Alternatives: raise on every tick regardless (flickers and fights
+  other apps), or a window hook on z-order changes (more unsafe code for the same effect).
 - **D-006 The widget is resizable in width only, stored in logical pixels (2026-12, option A).** A grip at the
   bottom-right corner changes the width (160-500 px); the height follows the content, and text does not scale.
   Stored as logical pixels so the widget keeps its apparent size across monitors with different scaling (the

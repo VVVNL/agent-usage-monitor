@@ -69,6 +69,10 @@ fn launch_agent_path() -> Option<PathBuf> {
     )
 }
 
+pub fn keep_on_top(_: isize) -> bool {
+    false
+}
+
 pub fn installed_location() -> Option<String> {
     None
 }
