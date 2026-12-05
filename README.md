@@ -5,7 +5,7 @@ subscription limits you have used (session, weekly and any model-specific limit)
 which Claude Code sessions are working right now, with alerts before you run out. **Codex CLI** limits are
 supported experimentally.
 
-**Status: 0.11.8 beta.** Download from [GitHub Releases](https://github.com/VVVNL/agent-usage-monitor/releases).
+**Status: 0.11.9 beta.** Download from [GitHub Releases](https://github.com/VVVNL/agent-usage-monitor/releases).
 Website: <https://vvvnl.github.io/agent-usage-monitor/>.
 
 ### Platforms
@@ -347,7 +347,7 @@ These were deliberately deferred and must be done before 1.0:
 - [ ] **Self-update on macOS, on a real Mac.** The download and verification and the swap helper (against
       stand-in tools) are unit tested. A test of the helper against the real `hdiutil`, `ditto` and `codesign`
       is set up in the macOS smoke test (step "4b") and has not run yet. Not yet tried on a real Mac: install
-      the current release in `/Applications` and start it from Finder (macOS 13+ "App Management" may block the swap: unknown), publish the next one (0.11.9 if nothing ships first), then
+      0.11.9 (the first release with macOS updating) in `/Applications` and start it from Finder (macOS 13+ "App Management" may block the swap: unknown), publish the next release, then
       "Check for updates…" > "install…"; confirm the new version starts, the menu bar item returns, no
       Gatekeeper prompt appears (or only the usual one), and `~/Library/Application Support/AgentUsageMonitor/updates`
       is gone.
@@ -365,7 +365,7 @@ These were deliberately deferred and must be done before 1.0:
 | 0.2 | Floating widget |
 | 0.9 | Settings, alerts, launch at login, installer, documentation |
 | 0.10 | Codex CLI provider, macOS support (both unproven on real hardware/software) |
-| **0.11 (this, 0.11.8)** | Session activity (working / needs input / finished) with the WSL bridge, Claude Code only; release builds for Windows, macOS and Linux (`aum`); optional update notifications; website |
+| **0.11 (this, 0.11.9)** | Session activity (working / needs input / finished) with the WSL bridge, Claude Code only; release builds for Windows, macOS and Linux (`aum`); optional update notifications; website |
 | 1.0 | After the pending verification above |
 | later | Code signing, Codex session activity (through Codex hooks), a Linux tray app |
 

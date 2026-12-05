@@ -2,7 +2,7 @@
 
 All notable changes. Versions before 1.0 are betas.
 
-## Unreleased
+## 0.11.9
 
 - **macOS self-update.** A macOS app in a writable folder (normally `/Applications`) now offers
   "Update available: X — install…" like the Windows installer copies. After you confirm, the app downloads the
