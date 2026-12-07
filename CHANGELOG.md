@@ -4,13 +4,6 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
-- **The tray icon shows the weekly limit too.** The tall bar is still the session limit; a thin strip under it,
-  filling left to right, is the highest weekly limit. Before, a used-up weekly limit (100%) was invisible in the
-  icon while the session was at 4% and still green. With Claude Code and Codex both on, each provider's bar has
-  its own strip. A provider with no session limit (for example Codex with only a weekly limit) has no strip: it is just a
-  tall bar, full height. The macOS menu bar text is now
-  `session|weekly%` (for example `4|100%`, or `82|40% · 7%`). Tooltip, menu and widget are unchanged.
-
 ## 0.11.9
 
 - **macOS self-update.** A macOS app in a writable folder (normally `/Applications`) now offers
@@ -20,8 +13,15 @@ All notable changes. Versions before 1.0 are betas.
   new version; if anything fails the old app stays and a notification at the next start says why. The release
   workflow now also signs `SHA256SUMS-macos.txt` (`SHA256SUMS-macos.txt.sig`, same key). Not offered when the app
   runs from the disk image or from Downloads. The app is still not notarized (no Apple signing secrets are set), so macOS may show its usual
-  "unidentified developer" prompt. The swap is tested with stand-in tools; a test against the real macOS tools
-  is added to the macOS smoke test in CI and has not run yet; not yet tried on a real Mac across two releases.
+  "unidentified developer" prompt. The swap is tested with stand-in tools; the real macOS tools
+  (hdiutil, ditto, codesign) were exercised on a macOS CI runner (wrong checksum refused, good image swapped in,
+  signature valid); not yet tried on a real Mac across two releases.
+- **The tray icon shows the weekly limit too.** The tall bar is still the session limit; a thin strip under it,
+  filling left to right, is the highest weekly limit. Before, a used-up weekly limit (100%) was invisible in the
+  icon while the session was at 4% and still green. With Claude Code and Codex both on, each provider's bar has
+  its own strip. A provider with no session limit (for example Codex with only a weekly limit) has no strip: it is just a
+  tall bar, full height. The macOS menu bar text is now
+  `session|weekly%` (for example `4|100%`, or `82|40% · 7%`). Tooltip, menu and widget are unchanged.
 
 ## 0.11.8
 

@@ -350,7 +350,7 @@ These were deliberately deferred and must be done before 1.0:
       new size, the width is remembered and a second display with other scaling keeps the apparent size.
 - [ ] **Self-update on macOS, on a real Mac.** The download and verification and the swap helper (against
       stand-in tools) are unit tested. A test of the helper against the real `hdiutil`, `ditto` and `codesign`
-      is set up in the macOS smoke test (step "4b") and has not run yet. Not yet tried on a real Mac: install
+      passed in the macOS smoke test on a CI runner (step "4b", test folder). Not yet tried on a real Mac: install
       0.11.9 (the first release with macOS updating) in `/Applications` and start it from Finder (macOS 13+ "App Management" may block the swap: unknown), publish the next release, then
       "Check for updates…" > "install…"; confirm the new version starts, the menu bar item returns, no
       Gatekeeper prompt appears (or only the usual one), and `~/Library/Application Support/AgentUsageMonitor/updates`
