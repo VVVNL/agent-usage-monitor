@@ -48,3 +48,7 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   missing, and the "not found" error now lists what was searched (counts only, never the whole `PATH`). The exact
   reason the relaunched process missed the CLI is **not proven** (it was not reproduced); the retry removes the
   symptom whatever the reason, and the note will show it if it recurs. A user-set path is never searched.
+  **Update 2026-12-07:** 0.11.10 still showed the error after an update with `PATH entries: 29, registry PATH
+  entries: 28, LOCALAPPDATA` correct, so the lookup inputs were fine and the retry did not help in that process:
+  either the lookup returned no file or the file was found but could not be started. The message now names the path
+  tried and whether the file exists. Cause still open.

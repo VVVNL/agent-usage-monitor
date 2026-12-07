@@ -4,6 +4,13 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Fixed (Windows): "Show widget" was switched off by an update.** The installer closes the app's windows while it
+  replaces the program, and the app took that for you hiding the widget and saved it. A close during an update is
+  now ignored for that setting.
+- **Codex "not found" after an update: more detail.** The message now also names the exact path that was tried and
+  whether a file exists there, to tell a failed lookup from a program that is found but cannot be started. The cause
+  is still not found (see D-009).
+
 ## 0.11.10
 
 - **Fixed (Windows): "Codex CLI not found" after an automatic update, until the app was restarted by hand.** The

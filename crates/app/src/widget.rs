@@ -177,6 +177,13 @@ fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> Widget
     }
 }
 
+/// Whether a request to close the widget window is the user hiding it (so "Show widget" is saved as
+/// off). While an update is being installed the installer closes the app's windows too
+/// (`CloseApplications=force`); that is not a choice, so the setting must stay as it was.
+pub fn close_request_is_a_user_choice(updating: bool) -> bool {
+    !updating
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,5 +560,11 @@ mod tests {
             None,
             "offline"
         );
+    }
+
+    #[test]
+    fn a_close_during_an_update_is_not_the_user_hiding_the_widget() {
+        assert!(close_request_is_a_user_choice(false));
+        assert!(!close_request_is_a_user_choice(true));
     }
 }

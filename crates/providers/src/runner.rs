@@ -313,6 +313,13 @@ impl SearchEnv {
     }
 }
 
+/// For the "not found" note: the exact path that was run and whether a file is there, which tells a
+/// failed lookup (bare name) from a path that exists but could not be started.
+pub fn describe_target(program: &Path) -> String {
+    let exists = if program.is_file() { "yes" } else { "no" };
+    format!("tried {} (file exists: {exists})", program.display())
+}
+
 /// `%LOCALAPPDATA%`, or `<profile>\\AppData\\Local` when a relaunched process did not get the variable.
 pub fn local_appdata_or_default(var: Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
     var.or_else(|| home.map(|h| h.join("AppData").join("Local")))
@@ -411,9 +418,13 @@ impl CliLocator {
         last.clone()
     }
 
-    /// What was searched, for the diagnostics log.
+    /// What was searched and which path was tried, for the "not found" message.
     pub fn describe(&self) -> String {
-        (self.env)().describe()
+        format!(
+            "{}; {}",
+            (self.env)().describe(),
+            describe_target(&self.get())
+        )
     }
 }
 
@@ -707,5 +718,21 @@ mod tests {
         assert!(note.contains("PATH entries: 1"), "{note}");
         assert!(note.contains("registry PATH: none"), "{note}");
         assert!(note.contains("LOCALAPPDATA: /l"), "{note}");
+    }
+
+    #[test]
+    fn the_target_note_names_the_path_and_whether_the_file_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = put(dir.path(), "codex");
+        let there = describe_target(&file);
+        assert!(
+            there.contains(&file.display().to_string()) && there.contains("file exists: yes"),
+            "{there}"
+        );
+        let gone = describe_target(Path::new("codex"));
+        assert!(
+            gone.contains("tried codex") && gone.contains("file exists: no"),
+            "{gone}"
+        );
     }
 }

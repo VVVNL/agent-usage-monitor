@@ -1837,8 +1837,15 @@ fn run_inner() -> Result<(), String> {
         widget.on_resized(|w| with_app(|a| a.on_widget_resized(w)));
         widget.on_toggle_compact_requested(|| with_app(|a| a.on_menu("widget:compact")));
         widget.window().on_close_requested(|| {
-            // e.g. Alt+F4: hide instead of quitting, and remember the choice.
-            let _ = slint::invoke_from_event_loop(|| with_app(|a| a.set_widget_visible(false)));
+            // e.g. Alt+F4: hide instead of quitting, and remember the choice (unless updating).
+            let _ = slint::invoke_from_event_loop(|| {
+                with_app(|a| {
+                    // The installer closes our windows during an update: not the user's choice.
+                    if aum_app::widget::close_request_is_a_user_choice(a.installing) {
+                        a.set_widget_visible(false);
+                    }
+                });
+            });
             slint::CloseRequestResponse::HideWindow
         });
 
