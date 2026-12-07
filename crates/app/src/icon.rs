@@ -1,7 +1,9 @@
 //! Tray icon pixels, drawn in code so the icon can reflect usage live.
-//! A vertical gauge: the fill height is the usage, the colour is the level. With two providers
-//! (Claude Code and Codex) the icon holds two narrower gauges side by side, the first provider on the
-//! left, each with its own fill, colour and staleness.
+//! A vertical gauge for the session limit: the fill height is the usage, the colour is the level.
+//! Under it a thin horizontal strip shows the weekly (longer) limit the same way, filling left to
+//! right, so a used-up weekly limit is visible even while the session is nearly empty. With two
+//! providers (Claude Code and Codex) the icon holds two narrower gauges side by side, the first
+//! provider on the left, each with its own fill, colour, strip and staleness.
 //! No text is rendered (illegible at 16-32 px); numbers live in the tooltip.
 
 pub const SIZE: u32 = 32;
@@ -54,6 +56,13 @@ pub enum Badge {
 const BADGE_WORKING: Rgba = [10, 132, 255, 255];
 const BADGE_ATTENTION: Rgba = [255, 159, 10, 255];
 
+/// A limit shown in the weekly strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limit {
+    pub percent: u8,
+    pub level: Level,
+}
+
 /// One provider's gauge: its usage, level and whether its data is stale or in error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gauge {
@@ -61,18 +70,72 @@ pub struct Gauge {
     pub percent: Option<u8>,
     pub level: Level,
     pub stale: bool,
+    /// The weekly (longer-term) limit for the strip under the bar; `None` leaves the strip empty.
+    pub weekly: Option<Limit>,
 }
+
+/// Where one gauge is drawn: the session bar (x, then y range) and the weekly strip below it.
+/// Every coordinate is even so a 2x downscale to 16 px stays crisp.
+#[derive(Clone, Copy)]
+struct Slot {
+    x0: i32,
+    x1: i32,
+    bar_y0: i32,
+    bar_y1: i32,
+    strip_y0: i32,
+    strip_y1: i32,
+}
+
+/// One gauge, centred.
+const SINGLE: [Slot; 1] = [Slot {
+    x0: 8,
+    x1: 24,
+    bar_y0: 4,
+    bar_y1: 22,
+    strip_y0: 24,
+    strip_y1: 28,
+}];
+
+/// Two gauges side by side. The bars start at y = 8 (not 4) so the activity badge in the top-right
+/// corner never covers one.
+const SPLIT: [Slot; 2] = [
+    Slot {
+        x0: 6,
+        x1: 14,
+        bar_y0: 8,
+        bar_y1: 22,
+        strip_y0: 24,
+        strip_y1: 28,
+    },
+    Slot {
+        x0: 18,
+        x1: 26,
+        bar_y0: 8,
+        bar_y1: 22,
+        strip_y0: 24,
+        strip_y1: 28,
+    },
+];
 
 /// The icon for one gauge per provider (one gauge: the classic icon; two or more: the first two side by
 /// side, left to right). Returns RGBA8 pixels, `SIZE` x `SIZE`.
 pub fn render_gauges(gauges: &[Gauge], badge: Badge) -> Vec<u8> {
-    match gauges {
-        [] => render_badged(None, Level::Unknown, false, badge),
-        [g] => render_badged(g.percent, g.level, g.stale, badge),
-        [left, right, ..] => {
-            let mut px = render_split(left, right);
-            draw_badge(&mut px, badge);
-            px
+    let mut px = match gauges {
+        [] => render_slots(&[Gauge::none()], &SINGLE),
+        [g] => render_slots(&[*g], &SINGLE),
+        [left, right, ..] => render_slots(&[*left, *right], &SPLIT),
+    };
+    draw_badge(&mut px, badge);
+    px
+}
+
+impl Gauge {
+    fn none() -> Self {
+        Self {
+            percent: None,
+            level: Level::Unknown,
+            stale: false,
+            weekly: None,
         }
     }
 }
@@ -85,9 +148,15 @@ pub fn render(percent: Option<u8>, level: Level, stale: bool) -> Vec<u8> {
 /// Like [`render`], with an activity badge. The dot sits in the free margin right of the gauge, and
 /// its coordinates are even so the 16 px downscale stays crisp.
 pub fn render_badged(percent: Option<u8>, level: Level, stale: bool, badge: Badge) -> Vec<u8> {
-    let mut px = render_gauge(percent, level, stale);
-    draw_badge(&mut px, badge);
-    px
+    render_gauges(
+        &[Gauge {
+            percent,
+            level,
+            stale,
+            weekly: None,
+        }],
+        badge,
+    )
 }
 
 fn draw_badge(px: &mut [u8], badge: Badge) {
@@ -107,40 +176,6 @@ fn draw_badge(px: &mut [u8], badge: Badge) {
     }
 }
 
-fn render_gauge(percent: Option<u8>, level: Level, stale: bool) -> Vec<u8> {
-    let mut px = vec![0u8; (SIZE * SIZE * 4) as usize];
-    let s = SIZE as i32;
-    let (bar_x0, bar_x1, bar_y0, bar_y1) = (8, 24, 4, 28); // exclusive upper bounds; all even so a 2x downscale to 16 px stays crisp
-    let bar_h = bar_y1 - bar_y0;
-    // Round up so 1% is visible, then to an even height so the 16 px downscale has no half-pixel row.
-    let filled = percent.map_or(0, |p| ((p.min(100) as i32) * bar_h + 99) / 100);
-    let filled = (((filled + 1) / 2) * 2).min(bar_h);
-    let fill = color(level, stale);
-
-    for y in 0..s {
-        for x in 0..s {
-            // Rounded frame, corner radius 6.
-            let (cx, cy) = (x.min(s - 1 - x), y.min(s - 1 - y));
-            let in_frame = if cx < 6 && cy < 6 {
-                let (dx, dy) = (6 - cx, 6 - cy);
-                dx * dx + dy * dy <= 36
-            } else {
-                true
-            };
-            let c = if !in_frame {
-                CLEAR
-            } else if (bar_x0..bar_x1).contains(&x) && (bar_y0..bar_y1).contains(&y) {
-                if bar_y1 - y <= filled { fill } else { EMPTY }
-            } else {
-                FRAME
-            };
-            let i = ((y * s + x) * 4) as usize;
-            px[i..i + 4].copy_from_slice(&c);
-        }
-    }
-    px
-}
-
 /// Is (x, y) inside the rounded frame (corner radius 6)?
 fn in_frame(x: i32, y: i32) -> bool {
     let s = SIZE as i32;
@@ -153,46 +188,39 @@ fn in_frame(x: i32, y: i32) -> bool {
     }
 }
 
-/// Fill height in pixels for `percent` of a bar `bar_h` tall: rounded up so 1% is visible, then to an
-/// even height so the 16 px downscale has no half-pixel row.
-fn filled_height(percent: Option<u8>, bar_h: i32) -> i32 {
-    let filled = percent.map_or(0, |p| ((i32::from(p.min(100))) * bar_h + 99) / 100);
-    (((filled + 1) / 2) * 2).min(bar_h)
+/// Filled length in pixels for `percent` of a bar `len` long: rounded up so 1% is visible, then to an
+/// even length so the 16 px downscale has no half-pixel row or column.
+fn filled_len(percent: Option<u8>, len: i32) -> i32 {
+    let filled = percent.map_or(0, |p| ((i32::from(p.min(100))) * len + 99) / 100);
+    (((filled + 1) / 2) * 2).min(len)
 }
 
-/// Two bars side by side in the frame. The bars start at y = 8 (not 4) so the activity badge in the
-/// top-right corner never covers one; all coordinates are even so the 16 px downscale stays crisp.
-fn render_split(left: &Gauge, right: &Gauge) -> Vec<u8> {
-    const BARS: [(i32, i32); 2] = [(6, 14), (18, 26)]; // x ranges, exclusive upper bound
-    const Y0: i32 = 8;
-    const Y1: i32 = 28;
+fn render_slots(gauges: &[Gauge], slots: &[Slot]) -> Vec<u8> {
     let s = SIZE as i32;
-    let bar_h = Y1 - Y0;
-    let fills = [
-        (
-            filled_height(left.percent, bar_h),
-            color(left.level, left.stale),
-        ),
-        (
-            filled_height(right.percent, bar_h),
-            color(right.level, right.stale),
-        ),
-    ];
     let mut px = vec![0u8; (SIZE * SIZE * 4) as usize];
     for y in 0..s {
         for x in 0..s {
-            let c = if !in_frame(x, y) {
-                CLEAR
-            } else if let Some(bar) = BARS.iter().position(|&(x0, x1)| (x0..x1).contains(&x)) {
-                if (Y0..Y1).contains(&y) {
-                    let (filled, fill) = fills[bar];
-                    if Y1 - y <= filled { fill } else { EMPTY }
-                } else {
-                    FRAME
+            let mut c = if in_frame(x, y) { FRAME } else { CLEAR };
+            if c != CLEAR {
+                for (g, slot) in gauges.iter().zip(slots) {
+                    if (slot.x0..slot.x1).contains(&x) {
+                        if (slot.bar_y0..slot.bar_y1).contains(&y) {
+                            let filled = filled_len(g.percent, slot.bar_y1 - slot.bar_y0);
+                            c = if slot.bar_y1 - y <= filled {
+                                color(g.level, g.stale)
+                            } else {
+                                EMPTY
+                            };
+                        } else if (slot.strip_y0..slot.strip_y1).contains(&y) {
+                            let filled = filled_len(g.weekly.map(|w| w.percent), slot.x1 - slot.x0);
+                            c = match g.weekly {
+                                Some(w) if x - slot.x0 < filled => color(w.level, g.stale),
+                                _ => EMPTY,
+                            };
+                        }
+                    }
                 }
-            } else {
-                FRAME
-            };
+            }
             let i = ((y * s + x) * 4) as usize;
             px[i..i + 4].copy_from_slice(&c);
         }
@@ -208,6 +236,9 @@ mod tests {
         let i = ((y * SIZE + x) * 4) as usize;
         [px[i], px[i + 1], px[i + 2], px[i + 3]]
     }
+
+    // Layout of one provider's slot (single icon): session bar x 8..24, y 4..22; weekly strip x 8..24,
+    // y 24..28. Two providers: bars x 6..14 and 18..26, y 8..22; strips below them, y 24..28.
 
     #[test]
     fn buffer_size_is_correct() {
@@ -227,18 +258,18 @@ mod tests {
     #[test]
     fn fill_height_tracks_percent() {
         let px = render(Some(50), Level::Ok, false);
-        assert_eq!(at(&px, 16, 27), color(Level::Ok, false), "bottom is filled");
+        assert_eq!(at(&px, 16, 21), color(Level::Ok, false), "bottom is filled");
         assert_eq!(at(&px, 16, 5), EMPTY, "top is empty at 50%");
         let full = render(Some(100), Level::Critical, false);
         assert_eq!(at(&full, 16, 4), color(Level::Critical, false));
         let none = render(Some(0), Level::Ok, false);
-        assert_eq!(at(&none, 16, 27), EMPTY);
+        assert_eq!(at(&none, 16, 21), EMPTY);
     }
 
     #[test]
     fn one_percent_is_still_visible() {
         let px = render(Some(1), Level::Ok, false);
-        assert_eq!(at(&px, 16, 27), color(Level::Ok, false));
+        assert_eq!(at(&px, 16, 21), color(Level::Ok, false));
     }
 
     #[test]
@@ -247,12 +278,22 @@ mod tests {
         let stale = render(Some(80), Level::Warn, true);
         assert_ne!(live, stale);
         let unknown = render(None, Level::Unknown, false);
-        assert_eq!(at(&unknown, 16, 27), EMPTY);
+        assert_eq!(at(&unknown, 16, 21), EMPTY);
     }
 
     #[test]
     fn out_of_range_percent_does_not_panic() {
         let _ = render(Some(255), Level::Critical, false);
+        let _ = render_gauges(
+            &[Gauge {
+                weekly: Some(Limit {
+                    percent: 255,
+                    level: Level::Critical,
+                }),
+                ..g(255, Level::Critical, false)
+            }],
+            Badge::None,
+        );
     }
 
     #[test]
@@ -277,18 +318,24 @@ mod tests {
         assert_eq!(at(&working, 24, 2), at(&plain, 24, 2));
     }
 
-    // ----- two providers: one gauge each, side by side (left = first provider) -----
+    // ----- one gauge per provider (left = first provider), each with a weekly strip below -----
 
     fn g(percent: u8, level: Level, stale: bool) -> Gauge {
         Gauge {
             percent: Some(percent),
             level,
             stale,
+            weekly: None,
         }
     }
 
+    fn with_weekly(mut gauge: Gauge, percent: u8, level: Level) -> Gauge {
+        gauge.weekly = Some(Limit { percent, level });
+        gauge
+    }
+
     #[test]
-    fn one_gauge_is_exactly_the_existing_single_icon() {
+    fn one_gauge_without_weekly_data_is_the_plain_icon_with_an_empty_strip() {
         for badge in [Badge::None, Badge::Working, Badge::NeedsInput] {
             assert_eq!(
                 render_gauges(&[g(60, Level::Warn, false)], badge),
@@ -300,6 +347,46 @@ mod tests {
             render_badged(None, Level::Unknown, false, Badge::None),
             "no gauges looks like no data"
         );
+        let px = render(Some(60), Level::Warn, false);
+        for x in 8..24 {
+            for y in 24..28 {
+                assert_eq!(at(&px, x, y), EMPTY, "strip is empty without weekly data");
+            }
+        }
+    }
+
+    #[test]
+    fn the_weekly_strip_fills_left_to_right_in_its_own_colour() {
+        // The case this exists for: session 4% (green) while the weekly limit is used up (red).
+        let blocked = with_weekly(g(4, Level::Ok, false), 100, Level::Critical);
+        let px = render_gauges(&[blocked], Badge::None);
+        assert_eq!(at(&px, 16, 21), color(Level::Ok, false), "session bar: 4%");
+        assert_eq!(at(&px, 16, 18), EMPTY);
+        for x in 8..24 {
+            for y in 24..28 {
+                assert_eq!(at(&px, x, y), color(Level::Critical, false), "({x},{y})");
+            }
+        }
+        // Half full: the left half coloured, the right half empty.
+        let half = with_weekly(g(4, Level::Ok, false), 50, Level::Ok);
+        let px = render_gauges(&[half], Badge::None);
+        assert_eq!(at(&px, 8, 26), color(Level::Ok, false));
+        assert_eq!(at(&px, 15, 26), color(Level::Ok, false));
+        assert_eq!(at(&px, 16, 26), EMPTY);
+        assert_eq!(at(&px, 23, 26), EMPTY);
+        // Between the bar and the strip is frame colour.
+        assert_eq!(at(&px, 16, 23), FRAME);
+    }
+
+    #[test]
+    fn one_percent_of_the_weekly_limit_is_still_visible() {
+        let px = render_gauges(
+            &[with_weekly(g(10, Level::Ok, false), 1, Level::Ok)],
+            Badge::None,
+        );
+        assert_eq!(at(&px, 8, 26), color(Level::Ok, false));
+        assert_eq!(at(&px, 9, 26), color(Level::Ok, false));
+        assert_eq!(at(&px, 10, 26), EMPTY);
     }
 
     #[test]
@@ -309,39 +396,56 @@ mod tests {
             Badge::None,
         );
         assert_eq!(px.len(), (SIZE * SIZE * 4) as usize);
-        // Bottom row of each bar: left is amber (80%), right is green (20%).
-        assert_eq!(at(&px, 9, 27), color(Level::Warn, false));
-        assert_eq!(at(&px, 22, 27), color(Level::Ok, false));
+        // Bottom row of each session bar: left is amber (80%), right is green (20%).
+        assert_eq!(at(&px, 9, 21), color(Level::Warn, false));
+        assert_eq!(at(&px, 22, 21), color(Level::Ok, false));
         // Higher up (about 50% of the bar): the 80% bar is still filled, the 20% bar is empty.
-        assert_eq!(at(&px, 9, 18), color(Level::Warn, false));
-        assert_eq!(at(&px, 22, 18), EMPTY);
+        assert_eq!(at(&px, 9, 14), color(Level::Warn, false));
+        assert_eq!(at(&px, 22, 14), EMPTY);
         // The two bars are separated by frame colour, and the outer frame is intact.
-        assert_eq!(at(&px, 16, 18), FRAME);
+        assert_eq!(at(&px, 16, 14), FRAME);
         assert_eq!(at(&px, 16, 1), FRAME);
         assert_eq!(at(&px, 0, 0)[3], 0, "corners stay transparent");
     }
 
     #[test]
+    fn each_provider_has_its_own_weekly_strip() {
+        let claude = with_weekly(g(4, Level::Ok, false), 100, Level::Critical);
+        let codex = with_weekly(g(7, Level::Ok, false), 20, Level::Ok);
+        let px = render_gauges(&[claude, codex], Badge::None);
+        // Left strip (x 6..14) is full red; right strip (x 18..26) is a quarter green.
+        for x in 6..14 {
+            assert_eq!(at(&px, x, 26), color(Level::Critical, false), "left x={x}");
+        }
+        assert_eq!(at(&px, 18, 26), color(Level::Ok, false));
+        assert_eq!(at(&px, 19, 26), color(Level::Ok, false));
+        assert_eq!(at(&px, 20, 26), EMPTY);
+        assert_eq!(at(&px, 25, 26), EMPTY);
+        // The session bars are unaffected by the weekly values.
+        assert_eq!(at(&px, 9, 21), color(Level::Ok, false));
+        assert_eq!(at(&px, 9, 14), EMPTY);
+    }
+
+    #[test]
     fn each_gauge_is_dimmed_only_for_its_own_staleness() {
-        let both_live = render_gauges(
-            &[g(50, Level::Ok, false), g(50, Level::Ok, false)],
-            Badge::None,
-        );
-        let right_stale = render_gauges(
-            &[g(50, Level::Ok, false), g(50, Level::Ok, true)],
-            Badge::None,
-        );
+        let live = with_weekly(g(50, Level::Ok, false), 50, Level::Ok);
+        let stale = with_weekly(g(50, Level::Ok, true), 50, Level::Ok);
+        let both_live = render_gauges(&[live, live], Badge::None);
+        let right_stale = render_gauges(&[live, stale], Badge::None);
         assert_eq!(
-            at(&both_live, 9, 27),
-            at(&right_stale, 9, 27),
+            at(&both_live, 9, 21),
+            at(&right_stale, 9, 21),
             "left unchanged"
         );
         assert_ne!(
-            at(&both_live, 22, 27),
-            at(&right_stale, 22, 27),
+            at(&both_live, 22, 21),
+            at(&right_stale, 22, 21),
             "right dimmed"
         );
-        assert_eq!(at(&right_stale, 22, 27), color(Level::Ok, true));
+        assert_eq!(at(&right_stale, 22, 21), color(Level::Ok, true));
+        // The strip is dimmed with its gauge.
+        assert_eq!(at(&right_stale, 18, 26), color(Level::Ok, true));
+        assert_eq!(at(&both_live, 18, 26), color(Level::Ok, false));
     }
 
     #[test]
@@ -350,10 +454,12 @@ mod tests {
             percent: None,
             level: Level::Unknown,
             stale: false,
+            weekly: None,
         };
         let px = render_gauges(&[g(70, Level::Ok, false), none], Badge::None);
-        assert_eq!(at(&px, 22, 27), EMPTY);
-        assert_eq!(at(&px, 9, 27), color(Level::Ok, false));
+        assert_eq!(at(&px, 22, 21), EMPTY);
+        assert_eq!(at(&px, 22, 26), EMPTY);
+        assert_eq!(at(&px, 9, 21), color(Level::Ok, false));
     }
 
     #[test]
@@ -362,7 +468,7 @@ mod tests {
             &[g(1, Level::Ok, false), g(100, Level::Critical, false)],
             Badge::None,
         );
-        assert_eq!(at(&px, 9, 27), color(Level::Ok, false), "1% still shows");
+        assert_eq!(at(&px, 9, 21), color(Level::Ok, false), "1% still shows");
         assert_eq!(
             at(&px, 22, 8),
             color(Level::Critical, false),
@@ -372,22 +478,11 @@ mod tests {
 
     #[test]
     fn the_badge_never_covers_a_gauge_in_split_mode() {
-        let plain = render_gauges(
-            &[
-                g(100, Level::Critical, false),
-                g(100, Level::Critical, false),
-            ],
-            Badge::None,
-        );
-        let badged = render_gauges(
-            &[
-                g(100, Level::Critical, false),
-                g(100, Level::Critical, false),
-            ],
-            Badge::NeedsInput,
-        );
+        let full = with_weekly(g(100, Level::Critical, false), 100, Level::Critical);
+        let plain = render_gauges(&[full, full], Badge::None);
+        let badged = render_gauges(&[full, full], Badge::NeedsInput);
         assert_eq!(at(&badged, 27, 5), BADGE_ATTENTION);
-        // Every pixel the badge changed is outside both bars.
+        // Every pixel the badge changed is outside both bars and both strips.
         for y in 0..SIZE {
             for x in 0..SIZE {
                 if at(&plain, x, y) != at(&badged, x, y) {
@@ -404,20 +499,21 @@ mod tests {
     #[test]
     fn split_icon_stays_crisp_at_16_px() {
         // The tray often shows the 32 px image at 16 px (a 2x box filter). Every 2x2 block inside the
-        // frame must therefore be one colour, or the bars blur.
-        let px = render_gauges(
-            &[g(37, Level::Warn, false), g(63, Level::Ok, true)],
-            Badge::Working,
-        );
-        for by in 3..14 {
-            for bx in 3..13 {
-                let (x, y) = (bx * 2, by * 2);
-                if x >= 24 && y < 8 {
-                    continue; // the badge's round edge is deliberately not block-aligned
-                }
-                let c = at(&px, x, y);
-                for (dx, dy) in [(1, 0), (0, 1), (1, 1)] {
-                    assert_eq!(at(&px, x + dx, y + dy), c, "block ({x},{y})");
+        // frame must therefore be one colour, or the bars and strips blur.
+        let a = with_weekly(g(37, Level::Warn, false), 63, Level::Ok);
+        let b = with_weekly(g(63, Level::Ok, true), 5, Level::Critical);
+        for gauges in [vec![a, b], vec![a]] {
+            let px = render_gauges(&gauges, Badge::Working);
+            for by in 3..14 {
+                for bx in 3..13 {
+                    let (x, y) = (bx * 2, by * 2);
+                    if x >= 24 && y < 8 {
+                        continue; // the badge's round edge is deliberately not block-aligned
+                    }
+                    let c = at(&px, x, y);
+                    for (dx, dy) in [(1, 0), (0, 1), (1, 1)] {
+                        assert_eq!(at(&px, x + dx, y + dy), c, "block ({x},{y})");
+                    }
                 }
             }
         }

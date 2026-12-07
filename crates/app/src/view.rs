@@ -126,6 +126,8 @@ pub fn build_with_activity(
         let mut short = Vec::new();
         // This provider's own gauge: its session limit, else its highest current limit.
         let (mut own_session, mut own_worst): (Option<u8>, Option<u8>) = (None, None);
+        // The highest current limit that is not the session one: the weekly strip.
+        let mut own_long: Option<u8> = None;
         if let Some(snap) = &st.snapshot {
             for w in &snap.windows {
                 rows.push(window_row(w, now));
@@ -133,6 +135,8 @@ pub fn build_with_activity(
                     own_worst = Some(own_worst.map_or(w.used_percent, |x| x.max(w.used_percent)));
                     if w.kind == aum_core::WindowKind::Session {
                         own_session = Some(w.used_percent);
+                    } else {
+                        own_long = Some(own_long.map_or(w.used_percent, |x| x.max(w.used_percent)));
                     }
                     worst = Some(worst.map_or(w.used_percent, |x| x.max(w.used_percent)));
                     if w.kind == aum_core::WindowKind::Session {
@@ -154,10 +158,17 @@ pub fn build_with_activity(
             rows.push("No usage data available".into());
         }
         let own = own_session.or(own_worst);
+        // The strip only appears under a session bar; without one the bar already shows the weekly
+        // limit and it is not drawn twice.
+        let weekly = own_session.and(own_long).map(|p| crate::icon::Limit {
+            percent: p,
+            level: level_for(p),
+        });
         gauges.push(crate::icon::Gauge {
             percent: own,
             level: own.map_or(Level::Unknown, level_for),
             stale: stale || (!ok && !checking),
+            weekly,
         });
 
         let updated = match &st.snapshot {
@@ -215,15 +226,20 @@ pub fn build_with_activity(
     }
 
     let icon_percent = session.or(worst);
+    // One value per provider: "82|40%" is session 82%, weekly 40%; a lone "7%" is a single limit.
+    let gauge_text = |g: &crate::icon::Gauge| match (g.percent, g.weekly) {
+        (None, _) => "–".to_owned(),
+        (Some(p), Some(w)) => format!("{p}|{}%", w.percent),
+        (Some(p), None) => format!("{p}%"),
+    };
     let title = if gauges.len() >= 2 {
         gauges
             .iter()
-            .map(|g| {
-                g.percent
-                    .map_or_else(|| "–".to_owned(), |p| format!("{p}%"))
-            })
+            .map(gauge_text)
             .collect::<Vec<_>>()
             .join(" · ")
+    } else if let [g] = gauges.as_slice() {
+        gauge_text(g)
     } else {
         icon_percent.map_or_else(|| "–".to_owned(), |p| format!("{p}%"))
     };
@@ -570,7 +586,85 @@ mod tests {
         assert_eq!(m.gauges.len(), 1);
         assert_eq!(m.gauges[0].percent, Some(82));
         assert_eq!(m.gauges[0].level, Level::Warn);
-        assert_eq!(m.title, "82%");
+        // The weekly limit goes into the strip under the bar and into the menu bar text.
+        assert_eq!(
+            m.gauges[0].weekly,
+            Some(crate::icon::Limit {
+                percent: 40,
+                level: Level::Ok
+            })
+        );
+        assert_eq!(m.title, "82|40%");
+    }
+
+    #[test]
+    fn a_used_up_weekly_limit_shows_in_the_strip_while_the_session_is_low() {
+        // The reported case: weekly 100%, session 4%.
+        let st = state(
+            vec![
+                w(WindowKind::Session, 4, 200),
+                w(WindowKind::Weekly, 100, 3000),
+            ],
+            now(),
+            ConnectionStatus::Connected,
+        );
+        let m = build(&[st], now(), IV);
+        assert_eq!(
+            (m.gauges[0].percent, m.gauges[0].level),
+            (Some(4), Level::Ok)
+        );
+        assert_eq!(
+            m.gauges[0].weekly,
+            Some(crate::icon::Limit {
+                percent: 100,
+                level: Level::Critical
+            })
+        );
+        assert_eq!(m.title, "4|100%");
+    }
+
+    #[test]
+    fn the_strip_follows_the_highest_current_longer_limit() {
+        let st = state(
+            vec![
+                w(WindowKind::Session, 10, 200),
+                w(WindowKind::Weekly, 40, 3000),
+                w(WindowKind::WeeklyModel("Fable".into()), 95, 3000),
+                // An expired window is not current and is ignored.
+                w(WindowKind::Weekly, 100, -5),
+            ],
+            now(),
+            ConnectionStatus::Connected,
+        );
+        let m = build(&[st], now(), IV);
+        assert_eq!(
+            m.gauges[0].weekly,
+            Some(crate::icon::Limit {
+                percent: 95,
+                level: Level::Critical
+            })
+        );
+    }
+
+    #[test]
+    fn without_a_session_window_the_bar_shows_the_weekly_limit_and_the_strip_stays_empty() {
+        // Not shown twice: Codex in the real screenshot had only a weekly window.
+        let m = build(&claude_and_codex(), now(), IV);
+        assert_eq!(m.gauges[1].percent, Some(7));
+        assert_eq!(m.gauges[1].weekly, None);
+        // A session window that has expired also leaves the bar on the fallback and the strip empty.
+        let st = state(
+            vec![
+                w(WindowKind::Session, 50, -5),
+                w(WindowKind::Weekly, 30, 3000),
+            ],
+            now(),
+            ConnectionStatus::Connected,
+        );
+        let m = build(&[st], now(), IV);
+        assert_eq!(m.gauges[0].percent, Some(30));
+        assert_eq!(m.gauges[0].weekly, None);
+        assert_eq!(m.title, "30%");
     }
 
     #[test]
@@ -591,12 +685,12 @@ mod tests {
     #[test]
     fn the_menu_bar_title_separates_the_providers() {
         let m = build(&claude_and_codex(), now(), IV);
-        assert_eq!(m.title, "82% · 7%");
+        assert_eq!(m.title, "82|40% · 7%");
         // A provider without a current value shows a dash in its place, not a made-up number.
         let mut states = claude_and_codex();
         states[1].snapshot = None;
         states[1].status = ConnectionStatus::NotLoggedIn;
-        assert_eq!(build(&states, now(), IV).title, "82% · –");
+        assert_eq!(build(&states, now(), IV).title, "82|40% · –");
     }
 
     #[test]
@@ -622,7 +716,7 @@ mod tests {
         let m = build(&states, now(), IV);
         assert_eq!(m.gauges[1].percent, None);
         assert_eq!(m.gauges[1].level, Level::Unknown);
-        assert_eq!(m.title, "82% · –");
+        assert_eq!(m.title, "82|40% · –");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Writes raw RGBA icon renders for visual inspection: icon_dump <out_dir>
-use aum_app::icon::{Badge, Gauge, Level, SIZE, render, render_gauges};
+use aum_app::icon::{Badge, Gauge, Level, Limit, SIZE, render, render_gauges};
 fn main() {
     let dir = std::env::args().nth(1).expect("out dir");
     let cases: [(&str, Option<u8>, Level, bool); 7] = [
@@ -19,6 +19,7 @@ fn main() {
         percent: Some(p),
         level: l,
         stale,
+        weekly: None,
     };
     let split: [(&str, [Gauge; 2], Badge); 5] = [
         (
@@ -51,6 +52,45 @@ fn main() {
         ),
     ];
     for (name, gauges, badge) in split {
+        std::fs::write(format!("{dir}/{name}.rgba"), render_gauges(&gauges, badge)).unwrap();
+    }
+    // With the weekly strip: the reported case (session 4%, weekly used up), then Claude + Codex.
+    let w = |gauge: Gauge, p: u8, l: Level| Gauge {
+        weekly: Some(Limit {
+            percent: p,
+            level: l,
+        }),
+        ..gauge
+    };
+    let strips: [(&str, Vec<Gauge>, Badge); 4] = [
+        (
+            "strip_blocked",
+            vec![w(g(4, Level::Ok, false), 100, Level::Critical)],
+            Badge::None,
+        ),
+        (
+            "strip_claude_codex",
+            vec![
+                w(g(4, Level::Ok, false), 100, Level::Critical),
+                w(g(7, Level::Ok, false), 20, Level::Ok),
+            ],
+            Badge::None,
+        ),
+        (
+            "strip_mixed_working",
+            vec![
+                w(g(82, Level::Warn, false), 40, Level::Ok),
+                w(g(35, Level::Ok, true), 92, Level::Critical),
+            ],
+            Badge::Working,
+        ),
+        (
+            "strip_single_warn",
+            vec![w(g(60, Level::Ok, false), 85, Level::Warn)],
+            Badge::NeedsInput,
+        ),
+    ];
+    for (name, gauges, badge) in strips {
         std::fs::write(format!("{dir}/{name}.rgba"), render_gauges(&gauges, badge)).unwrap();
     }
     println!("{SIZE}");
