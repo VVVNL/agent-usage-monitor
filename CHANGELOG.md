@@ -4,6 +4,8 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.10
+
 - **Fixed (Windows): "Codex CLI not found" after an automatic update, until the app was restarted by hand.** The
   Codex and Claude Code programs were looked up once when the app started, and a miss was remembered. They are now
   looked up again on every refresh, so the error clears by itself. `%LOCALAPPDATA%` is derived from your profile
