@@ -4,6 +4,8 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.11
+
 - **Fixed (Windows): "Show widget" was switched off by an update.** The installer closes the app's windows while it
   replaces the program, and the app took that for you hiding the widget and saved it. A close during an update is
   now ignored for that setting.
