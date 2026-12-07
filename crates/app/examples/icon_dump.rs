@@ -62,7 +62,7 @@ fn main() {
         }),
         ..gauge
     };
-    let strips: [(&str, Vec<Gauge>, Badge); 4] = [
+    let strips: [(&str, Vec<Gauge>, Badge); 5] = [
         (
             "strip_blocked",
             vec![w(g(4, Level::Ok, false), 100, Level::Critical)],
@@ -83,6 +83,15 @@ fn main() {
                 w(g(35, Level::Ok, true), 92, Level::Critical),
             ],
             Badge::Working,
+        ),
+        (
+            // Codex had only a weekly limit: a plain tall bar next to Claude's bar and strip.
+            "strip_claude_with_codex_weekly_only",
+            vec![
+                w(g(4, Level::Ok, false), 100, Level::Critical),
+                g(7, Level::Ok, false),
+            ],
+            Badge::None,
         ),
         (
             "strip_single_warn",

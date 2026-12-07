@@ -37,5 +37,6 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   the session bar and add a thin horizontal strip per provider for the highest non-session limit, so both limits
   are always visible. Alternatives: show the worst limit once it is 90%+ (clearest alert, hides the session
   value), always the worst limit (loses the session signal), two vertical bars per provider (bars only 2 px wide
-  at 16 px). No strip when the provider has no session window, so one limit is never drawn twice. All
+  at 16 px). A provider with no session window (or no weekly value) gets no strip and its bar uses the full height, so one
+  limit is never drawn twice and there is no empty strip. All
   coordinates are even so the 16 px downscale stays crisp.

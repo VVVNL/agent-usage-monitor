@@ -56,7 +56,8 @@ pub enum Badge {
 const BADGE_WORKING: Rgba = [10, 132, 255, 255];
 const BADGE_ATTENTION: Rgba = [255, 159, 10, 255];
 
-/// A limit shown in the weekly strip.
+/// A limit shown in the weekly strip. A gauge without one has no strip at all and its bar uses the
+/// strip's space too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limit {
     pub percent: u8,
@@ -204,14 +205,22 @@ fn render_slots(gauges: &[Gauge], slots: &[Slot]) -> Vec<u8> {
             if c != CLEAR {
                 for (g, slot) in gauges.iter().zip(slots) {
                     if (slot.x0..slot.x1).contains(&x) {
-                        if (slot.bar_y0..slot.bar_y1).contains(&y) {
-                            let filled = filled_len(g.percent, slot.bar_y1 - slot.bar_y0);
-                            c = if slot.bar_y1 - y <= filled {
+                        // Only a limit with a weekly value gets a strip; otherwise the bar alone
+                        // runs down to where the strip would end.
+                        let bar_y1 = if g.weekly.is_some() {
+                            slot.bar_y1
+                        } else {
+                            slot.strip_y1
+                        };
+                        if (slot.bar_y0..bar_y1).contains(&y) {
+                            let filled = filled_len(g.percent, bar_y1 - slot.bar_y0);
+                            c = if bar_y1 - y <= filled {
                                 color(g.level, g.stale)
                             } else {
                                 EMPTY
                             };
-                        } else if (slot.strip_y0..slot.strip_y1).contains(&y) {
+                        } else if g.weekly.is_some() && (slot.strip_y0..slot.strip_y1).contains(&y)
+                        {
                             let filled = filled_len(g.weekly.map(|w| w.percent), slot.x1 - slot.x0);
                             c = match g.weekly {
                                 Some(w) if x - slot.x0 < filled => color(w.level, g.stale),
@@ -237,8 +246,9 @@ mod tests {
         [px[i], px[i + 1], px[i + 2], px[i + 3]]
     }
 
-    // Layout of one provider's slot (single icon): session bar x 8..24, y 4..22; weekly strip x 8..24,
-    // y 24..28. Two providers: bars x 6..14 and 18..26, y 8..22; strips below them, y 24..28.
+    // Layout of one provider's slot (single icon): bar x 8..24, y 4..22 with a weekly strip x 8..24,
+    // y 24..28 under it; without weekly data the bar alone uses the full height, y 4..28. Two
+    // providers: bars x 6..14 and 18..26, y 8..22 (with strips y 24..28), or y 8..28 (bar only).
 
     #[test]
     fn buffer_size_is_correct() {
@@ -258,18 +268,18 @@ mod tests {
     #[test]
     fn fill_height_tracks_percent() {
         let px = render(Some(50), Level::Ok, false);
-        assert_eq!(at(&px, 16, 21), color(Level::Ok, false), "bottom is filled");
+        assert_eq!(at(&px, 16, 27), color(Level::Ok, false), "bottom is filled");
         assert_eq!(at(&px, 16, 5), EMPTY, "top is empty at 50%");
         let full = render(Some(100), Level::Critical, false);
         assert_eq!(at(&full, 16, 4), color(Level::Critical, false));
         let none = render(Some(0), Level::Ok, false);
-        assert_eq!(at(&none, 16, 21), EMPTY);
+        assert_eq!(at(&none, 16, 27), EMPTY);
     }
 
     #[test]
     fn one_percent_is_still_visible() {
         let px = render(Some(1), Level::Ok, false);
-        assert_eq!(at(&px, 16, 21), color(Level::Ok, false));
+        assert_eq!(at(&px, 16, 27), color(Level::Ok, false));
     }
 
     #[test]
@@ -278,7 +288,7 @@ mod tests {
         let stale = render(Some(80), Level::Warn, true);
         assert_ne!(live, stale);
         let unknown = render(None, Level::Unknown, false);
-        assert_eq!(at(&unknown, 16, 21), EMPTY);
+        assert_eq!(at(&unknown, 16, 27), EMPTY);
     }
 
     #[test]
@@ -335,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn one_gauge_without_weekly_data_is_the_plain_icon_with_an_empty_strip() {
+    fn without_weekly_data_the_bar_alone_uses_the_full_height() {
         for badge in [Badge::None, Badge::Working, Badge::NeedsInput] {
             assert_eq!(
                 render_gauges(&[g(60, Level::Warn, false)], badge),
@@ -347,12 +357,15 @@ mod tests {
             render_badged(None, Level::Unknown, false, Badge::None),
             "no gauges looks like no data"
         );
+        // No strip and no gap: the bar runs from y 4 to y 28 and is filled from the bottom
+        // (60% of 24 px is 14.4, rounded up to an even 16 px: y 12..28).
         let px = render(Some(60), Level::Warn, false);
-        for x in 8..24 {
-            for y in 24..28 {
-                assert_eq!(at(&px, x, y), EMPTY, "strip is empty without weekly data");
-            }
+        for y in 12..28 {
+            assert_eq!(at(&px, 16, y), color(Level::Warn, false), "y={y}");
         }
+        assert_eq!(at(&px, 16, 11), EMPTY);
+        assert_eq!(at(&px, 16, 4), EMPTY);
+        assert_eq!(at(&px, 7, 26), FRAME, "nothing is drawn beside the bar");
     }
 
     #[test]
@@ -397,13 +410,13 @@ mod tests {
         );
         assert_eq!(px.len(), (SIZE * SIZE * 4) as usize);
         // Bottom row of each session bar: left is amber (80%), right is green (20%).
-        assert_eq!(at(&px, 9, 21), color(Level::Warn, false));
-        assert_eq!(at(&px, 22, 21), color(Level::Ok, false));
+        assert_eq!(at(&px, 9, 27), color(Level::Warn, false));
+        assert_eq!(at(&px, 22, 27), color(Level::Ok, false));
         // Higher up (about 50% of the bar): the 80% bar is still filled, the 20% bar is empty.
-        assert_eq!(at(&px, 9, 14), color(Level::Warn, false));
-        assert_eq!(at(&px, 22, 14), EMPTY);
+        assert_eq!(at(&px, 9, 18), color(Level::Warn, false));
+        assert_eq!(at(&px, 22, 18), EMPTY);
         // The two bars are separated by frame colour, and the outer frame is intact.
-        assert_eq!(at(&px, 16, 14), FRAME);
+        assert_eq!(at(&px, 16, 18), FRAME);
         assert_eq!(at(&px, 16, 1), FRAME);
         assert_eq!(at(&px, 0, 0)[3], 0, "corners stay transparent");
     }
@@ -424,6 +437,26 @@ mod tests {
         // The session bars are unaffected by the weekly values.
         assert_eq!(at(&px, 9, 21), color(Level::Ok, false));
         assert_eq!(at(&px, 9, 14), EMPTY);
+    }
+
+    #[test]
+    fn a_provider_with_only_a_weekly_limit_gets_a_tall_bar_next_to_a_provider_with_a_strip() {
+        // Claude: session bar + strip. Codex: only a weekly limit, so just a bar, full height.
+        let claude = with_weekly(g(4, Level::Ok, false), 100, Level::Critical);
+        let codex = g(7, Level::Ok, false);
+        let px = render_gauges(&[claude, codex], Badge::None);
+        // Left: bar ends at y 22, strip at y 24..28.
+        assert_eq!(at(&px, 9, 21), color(Level::Ok, false));
+        assert_eq!(at(&px, 9, 23), FRAME);
+        assert_eq!(at(&px, 9, 26), color(Level::Critical, false));
+        // Right: one continuous bar down to y 28, no strip, no gap.
+        assert_eq!(at(&px, 22, 27), color(Level::Ok, false));
+        assert_eq!(
+            at(&px, 22, 23),
+            EMPTY,
+            "7% of 20 px is 2 px: the rest is empty"
+        );
+        assert_eq!(at(&px, 22, 8), EMPTY);
     }
 
     #[test]
@@ -457,9 +490,9 @@ mod tests {
             weekly: None,
         };
         let px = render_gauges(&[g(70, Level::Ok, false), none], Badge::None);
-        assert_eq!(at(&px, 22, 21), EMPTY);
-        assert_eq!(at(&px, 22, 26), EMPTY);
-        assert_eq!(at(&px, 9, 21), color(Level::Ok, false));
+        assert_eq!(at(&px, 22, 27), EMPTY);
+        assert_eq!(at(&px, 22, 22), EMPTY);
+        assert_eq!(at(&px, 9, 27), color(Level::Ok, false));
     }
 
     #[test]
@@ -468,7 +501,7 @@ mod tests {
             &[g(1, Level::Ok, false), g(100, Level::Critical, false)],
             Badge::None,
         );
-        assert_eq!(at(&px, 9, 21), color(Level::Ok, false), "1% still shows");
+        assert_eq!(at(&px, 9, 27), color(Level::Ok, false), "1% still shows");
         assert_eq!(
             at(&px, 22, 8),
             color(Level::Critical, false),
@@ -502,7 +535,7 @@ mod tests {
         // frame must therefore be one colour, or the bars and strips blur.
         let a = with_weekly(g(37, Level::Warn, false), 63, Level::Ok);
         let b = with_weekly(g(63, Level::Ok, true), 5, Level::Critical);
-        for gauges in [vec![a, b], vec![a]] {
+        for gauges in [vec![a, b], vec![a], vec![g(37, Level::Warn, false), a]] {
             let px = render_gauges(&gauges, Badge::Working);
             for by in 3..14 {
                 for bx in 3..13 {

@@ -158,7 +158,7 @@ pub fn build_with_activity(
             rows.push("No usage data available".into());
         }
         let own = own_session.or(own_worst);
-        // The strip only appears under a session bar; without one the bar already shows the weekly
+        // A strip only appears under a session bar; without one the bar (full height) already shows the weekly
         // limit and it is not drawn twice.
         let weekly = own_session.and(own_long).map(|p| crate::icon::Limit {
             percent: p,
@@ -647,12 +647,12 @@ mod tests {
     }
 
     #[test]
-    fn without_a_session_window_the_bar_shows_the_weekly_limit_and_the_strip_stays_empty() {
+    fn without_a_session_window_the_bar_shows_the_weekly_limit_and_X() {
         // Not shown twice: Codex in the real screenshot had only a weekly window.
         let m = build(&claude_and_codex(), now(), IV);
         assert_eq!(m.gauges[1].percent, Some(7));
         assert_eq!(m.gauges[1].weekly, None);
-        // A session window that has expired also leaves the bar on the fallback and the strip empty.
+        // A session window that has expired also leaves the bar on the fallback with no strip.
         let st = state(
             vec![
                 w(WindowKind::Session, 50, -5),

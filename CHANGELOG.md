@@ -7,7 +7,8 @@ All notable changes. Versions before 1.0 are betas.
 - **The tray icon shows the weekly limit too.** The tall bar is still the session limit; a thin strip under it,
   filling left to right, is the highest weekly limit. Before, a used-up weekly limit (100%) was invisible in the
   icon while the session was at 4% and still green. With Claude Code and Codex both on, each provider's bar has
-  its own strip. A provider with no session limit has no strip. The macOS menu bar text is now
+  its own strip. A provider with no session limit (for example Codex with only a weekly limit) has no strip: it is just a
+  tall bar, full height. The macOS menu bar text is now
   `session|weekly%` (for example `4|100%`, or `82|40% · 7%`). Tooltip, menu and widget are unchanged.
 
 ## 0.11.9
