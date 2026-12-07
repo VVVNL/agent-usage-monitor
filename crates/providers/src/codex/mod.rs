@@ -25,7 +25,7 @@ use aum_core::{Capabilities, Provider, ProviderError, ProviderId, ProviderSnapsh
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::runner::{RpcSession, RpcSpawner, RunError, SystemRunner, resolve_cli};
+use crate::runner::{CliLocator, RpcSession, RpcSpawner, RunError, SystemRunner};
 
 /// Upper bound for the whole conversation, including the retry.
 const OVERALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -34,16 +34,25 @@ const RETRY_DELAY: Duration = Duration::from_millis(1500);
 
 pub struct CodexProvider {
     cli: PathBuf,
+    /// Looks the CLI up again on every poll (see [`CliLocator`]); `None` in tests with a fixed path.
+    locator: Option<CliLocator>,
     spawner: Arc<dyn RpcSpawner>,
     now: fn() -> DateTime<Utc>,
     retry_delay: Duration,
 }
 
 fn map_run(e: RunError) -> ProviderError {
+    map_spawn(e, None)
+}
+
+fn map_spawn(e: RunError, searched: Option<String>) -> ProviderError {
     match e {
-        RunError::NotFound(_) => ProviderError::Cli(
-            "Codex CLI not found (install it or set its path in settings)".to_owned(),
-        ),
+        RunError::NotFound(_) => ProviderError::Cli(match searched {
+            Some(note) => format!(
+                "Codex CLI not found (install it or set its path in settings; searched: {note})"
+            ),
+            None => "Codex CLI not found (install it or set its path in settings)".to_owned(),
+        }),
         RunError::Timeout => ProviderError::Timeout,
         RunError::Io(m) => ProviderError::Cli(m),
     }
@@ -74,15 +83,16 @@ fn rpc_error(err: &Value) -> ProviderError {
 impl CodexProvider {
     /// `custom_cli` is the optional user-configured path to the CLI.
     pub fn new(custom_cli: Option<PathBuf>) -> Self {
-        Self::with_spawner(
-            resolve_cli("codex", custom_cli.as_deref()),
-            Arc::new(SystemRunner),
-        )
+        let locator = CliLocator::new("codex", custom_cli);
+        let mut p = Self::with_spawner(locator.get(), Arc::new(SystemRunner));
+        p.locator = Some(locator);
+        p
     }
 
     pub fn with_spawner(cli: PathBuf, spawner: Arc<dyn RpcSpawner>) -> Self {
         Self {
             cli,
+            locator: None,
             spawner,
             now: Utc::now,
             retry_delay: RETRY_DELAY,
@@ -210,11 +220,15 @@ impl Provider for CodexProvider {
 
     async fn fetch(&self) -> Result<ProviderSnapshot, ProviderError> {
         let now = (self.now)();
+        let cli = self
+            .locator
+            .as_ref()
+            .map_or_else(|| self.cli.clone(), CliLocator::get);
         let mut session = self
             .spawner
-            .spawn(&self.cli, &["app-server"])
+            .spawn(&cli, &["app-server"])
             .await
-            .map_err(map_run)?;
+            .map_err(|e| map_spawn(e, self.locator.as_ref().map(CliLocator::describe)))?;
         let result =
             match tokio::time::timeout(OVERALL_TIMEOUT, self.converse(&mut *session, now)).await {
                 Ok(r) => r,

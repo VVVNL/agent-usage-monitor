@@ -40,3 +40,11 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   at 16 px). A provider with no session window (or no weekly value) gets no strip and its bar uses the full height, so one
   limit is never drawn twice and there is no empty strip. All
   coordinates are even so the 16 px downscale stays crisp.
+- **D-009 The CLI path is looked up on every poll, not once at start (2026-12).** After a self-update the relaunched
+  app sometimes showed "Codex CLI not found" until restarted by hand (seen after the 2026-12-01 and 2026-12-07
+  updates). The path was resolved once at start and a miss was kept (the bare name) for the life of the process.
+  Chosen: `CliLocator` keeps the last hit while the file exists and searches again otherwise, so a miss costs one
+  failed poll, not a restart. `%LOCALAPPDATA%` falls back to `<profile>\AppData\Local` when the variable is
+  missing, and the "not found" error now lists what was searched (counts only, never the whole `PATH`). The exact
+  reason the relaunched process missed the CLI is **not proven** (it was not reproduced); the retry removes the
+  symptom whatever the reason, and the note will show it if it recurs. A user-set path is never searched.

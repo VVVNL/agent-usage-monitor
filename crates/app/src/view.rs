@@ -647,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_session_window_the_bar_shows_the_weekly_limit_and_X() {
+    fn without_a_session_window_the_bar_shows_the_weekly_limit_and_there_is_no_strip() {
         // Not shown twice: Codex in the real screenshot had only a weekly window.
         let m = build(&claude_and_codex(), now(), IV);
         assert_eq!(m.gauges[1].percent, Some(7));

@@ -254,15 +254,39 @@ pub struct SearchEnv {
 
 impl SearchEnv {
     pub fn from_process() -> Self {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
         Self {
             path: std::env::var_os("PATH"),
             registry_path: aum_platform::registry_path(),
-            home: std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(PathBuf::from),
             appdata: std::env::var_os("APPDATA").map(PathBuf::from),
-            local_appdata: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            local_appdata: local_appdata_or_default(
+                std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+                home.as_deref(),
+            ),
+            home,
         }
+    }
+
+    /// A short note for the diagnostics log when a CLI was not found: how many places were searched
+    /// and which of the Windows lookups were available. Never prints the whole `PATH`.
+    pub fn describe(&self) -> String {
+        let count = |p: &Option<std::ffi::OsString>| {
+            p.as_ref().map_or(0, |v| std::env::split_paths(v).count())
+        };
+        let registry = match &self.registry_path {
+            Some(_) => format!("registry PATH entries: {}", count(&self.registry_path)),
+            None => "registry PATH: none".to_owned(),
+        };
+        let local = self
+            .local_appdata
+            .as_ref()
+            .map_or("none".to_owned(), |p| p.display().to_string());
+        format!(
+            "PATH entries: {}, {registry}, LOCALAPPDATA: {local}",
+            count(&self.path)
+        )
     }
 
     /// Directories to search, in priority order: `PATH` first, then the usual install places.
@@ -287,6 +311,11 @@ impl SearchEnv {
         }
         dirs
     }
+}
+
+/// `%LOCALAPPDATA%`, or `<profile>\\AppData\\Local` when a relaunched process did not get the variable.
+pub fn local_appdata_or_default(var: Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
+    var.or_else(|| home.map(|h| h.join("AppData").join("Local")))
 }
 
 /// `~/.nvm/versions/node/*/bin`, newest version first.
@@ -338,6 +367,54 @@ pub fn resolve_cli_in(name: &str, custom: Option<&Path>, env: &SearchEnv) -> Pat
         }
     }
     PathBuf::from(name)
+}
+
+/// Finds a CLI each time it is asked, remembering the last hit. A lookup that failed (for example
+/// in a process relaunched by the installer with an incomplete environment) is therefore retried
+/// on the next poll instead of staying "not found" until the app is restarted.
+pub struct CliLocator {
+    name: &'static str,
+    custom: Option<PathBuf>,
+    env: Box<dyn Fn() -> SearchEnv + Send + Sync>,
+    last: std::sync::Mutex<PathBuf>,
+}
+
+impl CliLocator {
+    pub fn new(name: &'static str, custom: Option<PathBuf>) -> Self {
+        Self::with_env(name, custom, SearchEnv::from_process)
+    }
+
+    pub fn with_env(
+        name: &'static str,
+        custom: Option<PathBuf>,
+        env: impl Fn() -> SearchEnv + Send + Sync + 'static,
+    ) -> Self {
+        let env: Box<dyn Fn() -> SearchEnv + Send + Sync> = Box::new(env);
+        let first = resolve_cli_in(name, custom.as_deref(), &env());
+        Self {
+            name,
+            custom,
+            env,
+            last: std::sync::Mutex::new(first),
+        }
+    }
+
+    /// The path to run now. A user-set path is used as given.
+    pub fn get(&self) -> PathBuf {
+        if let Some(c) = &self.custom {
+            return c.clone();
+        }
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if !(last.is_absolute() && last.is_file()) {
+            *last = resolve_cli_in(self.name, None, &(self.env)());
+        }
+        last.clone()
+    }
+
+    /// What was searched, for the diagnostics log.
+    pub fn describe(&self) -> String {
+        (self.env)().describe()
+    }
 }
 
 #[cfg(test)]
@@ -566,5 +643,69 @@ mod tests {
         };
         let custom = Path::new("/somewhere/else/codex");
         assert_eq!(resolve_cli_in("codex", Some(custom), &env), custom);
+    }
+
+    // ----- a lookup that failed at start must be retried, not remembered until a restart -----
+
+    #[test]
+    fn a_cli_that_was_missing_at_start_is_found_on_a_later_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = SearchEnv {
+            path: Some(dir.path().as_os_str().to_owned()),
+            ..SearchEnv::default()
+        };
+        let locator = CliLocator::with_env("codex", None, move || env.clone());
+        assert_eq!(locator.get(), PathBuf::from("codex")); // not there yet: the bare name
+        let file = put(dir.path(), "codex");
+        assert_eq!(locator.get(), file); // appeared: found without a restart
+    }
+
+    #[test]
+    fn a_found_cli_is_kept_while_it_still_exists_and_dropped_when_it_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = put(dir.path(), "codex");
+        let env = SearchEnv {
+            path: Some(dir.path().as_os_str().to_owned()),
+            ..SearchEnv::default()
+        };
+        let locator = CliLocator::with_env("codex", None, move || env.clone());
+        assert_eq!(locator.get(), file);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(locator.get(), PathBuf::from("codex"));
+    }
+
+    #[test]
+    fn a_custom_path_is_used_as_given_and_never_searched() {
+        let locator =
+            CliLocator::with_env("codex", Some(PathBuf::from("/x/codex")), SearchEnv::default);
+        assert_eq!(locator.get(), PathBuf::from("/x/codex"));
+    }
+
+    #[test]
+    fn local_appdata_falls_back_to_the_profile_folder_when_the_variable_is_missing() {
+        let home = PathBuf::from("/users/me");
+        assert_eq!(
+            local_appdata_or_default(Some(PathBuf::from("/set")), Some(&home)),
+            Some(PathBuf::from("/set"))
+        );
+        assert_eq!(
+            local_appdata_or_default(None, Some(&home)),
+            Some(home.join("AppData").join("Local"))
+        );
+        assert_eq!(local_appdata_or_default(None, None), None);
+    }
+
+    #[test]
+    fn the_not_found_note_lists_what_was_searched_without_the_whole_path() {
+        let env = SearchEnv {
+            path: Some(std::ffi::OsString::from("/a")),
+            registry_path: None,
+            local_appdata: Some(PathBuf::from("/l")),
+            ..SearchEnv::default()
+        };
+        let note = env.describe();
+        assert!(note.contains("PATH entries: 1"), "{note}");
+        assert!(note.contains("registry PATH: none"), "{note}");
+        assert!(note.contains("LOCALAPPDATA: /l"), "{note}");
     }
 }

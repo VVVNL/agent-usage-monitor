@@ -4,6 +4,12 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Fixed (Windows): "Codex CLI not found" after an automatic update, until the app was restarted by hand.** The
+  Codex and Claude Code programs were looked up once when the app started, and a miss was remembered. They are now
+  looked up again on every refresh, so the error clears by itself. `%LOCALAPPDATA%` is derived from your profile
+  folder when the relaunched process does not have it, and the "not found" message now says how many places were
+  searched (to find the cause if it comes back). A path set in Settings is unchanged.
+
 ## 0.11.9
 
 - **macOS self-update.** A macOS app in a writable folder (normally `/Applications`) now offers

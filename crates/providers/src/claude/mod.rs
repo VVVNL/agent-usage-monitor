@@ -20,12 +20,14 @@ use async_trait::async_trait;
 use aum_core::{Capabilities, Provider, ProviderError, ProviderId, ProviderSnapshot};
 use chrono::Utc;
 
-use crate::runner::{CmdOutput, CommandRunner, RunError, SystemRunner, resolve_cli};
+use crate::runner::{CliLocator, CmdOutput, CommandRunner, RunError, SystemRunner};
 
 const CLI_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct ClaudeProvider {
     cli: PathBuf,
+    /// Looks the CLI up again on every poll (see [`CliLocator`]); `None` in tests with a fixed path.
+    locator: Option<CliLocator>,
     runner: Arc<dyn CommandRunner>,
     now: fn() -> chrono::DateTime<Utc>,
 }
@@ -33,15 +35,16 @@ pub struct ClaudeProvider {
 impl ClaudeProvider {
     /// `custom_cli` is the optional user-configured path to the CLI.
     pub fn new(custom_cli: Option<PathBuf>) -> Self {
-        Self::with_runner(
-            resolve_cli("claude", custom_cli.as_deref()),
-            Arc::new(SystemRunner),
-        )
+        let locator = CliLocator::new("claude", custom_cli);
+        let mut p = Self::with_runner(locator.get(), Arc::new(SystemRunner));
+        p.locator = Some(locator);
+        p
     }
 
     pub fn with_runner(cli: PathBuf, runner: Arc<dyn CommandRunner>) -> Self {
         Self {
             cli,
+            locator: None,
             runner,
             now: Utc::now,
         }
@@ -54,13 +57,22 @@ impl ClaudeProvider {
     }
 
     async fn run(&self, args: &[&str]) -> Result<CmdOutput, ProviderError> {
+        let cli = self
+            .locator
+            .as_ref()
+            .map_or_else(|| self.cli.clone(), CliLocator::get);
         self.runner
-            .run(&self.cli, args, CLI_TIMEOUT)
+            .run(&cli, args, CLI_TIMEOUT)
             .await
             .map_err(|e| match e {
-                RunError::NotFound(_) => ProviderError::Cli(
-                    "Claude Code CLI not found (install it or set its path in settings)".to_owned(),
-                ),
+                RunError::NotFound(_) => ProviderError::Cli(match &self.locator {
+                    Some(l) => format!(
+                        "Claude Code CLI not found (install it or set its path in settings; searched: {})",
+                        l.describe()
+                    ),
+                    None => "Claude Code CLI not found (install it or set its path in settings)"
+                        .to_owned(),
+                }),
                 RunError::Timeout => ProviderError::Timeout,
                 RunError::Io(m) => ProviderError::Cli(m),
             })
