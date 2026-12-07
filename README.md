@@ -121,8 +121,12 @@ The widget and tray show whether Claude Code sessions are **working**, **waiting
 A gauge icon appears in the notification area (Windows 11 may put it under the `^` arrow; drag it
 out to keep it visible). Hover for the numbers; right-click for the menu.
 
-- **Tray icon:** fill = session usage (a provider with no session limit shows its highest current limit,
-  for example Codex's weekly one); green below 75%, amber 75-89%, red 90%+, dimmed when stale. With **one**
+- **Tray icon:** the tall bar is the session usage (a provider with no session limit shows its highest
+  current limit there, for example Codex's weekly one); under it a thin strip, filling left to right, is the
+  highest weekly (longer) limit, so a weekly limit that is used up shows even while the session is nearly
+  empty. Green below 75%, amber 75-89%, red 90%+, dimmed when stale. A provider with no session limit has no
+  strip (the bar already shows its weekly limit). On macOS the text beside the icon is `session|weekly%`,
+  for example `4|100%`, or `82|40% · 7%` with two providers. With **one**
   provider enabled it is one wide gauge. With **Claude Code and Codex both enabled** it holds two narrower
   gauges side by side, **Claude Code on the left and Codex on the right**, each with its own fill, colour
   and dimming (Codex offline does not dim Claude's bar). A gauge with no current value is drawn empty. The

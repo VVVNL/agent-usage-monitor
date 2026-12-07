@@ -46,7 +46,7 @@ Download `agent-usage-monitor-<version>-windows-x64-portable.zip`, unzip anywher
 
 ## First run
 
-- A gauge icon appears in the notification area (two side-by-side gauges once Codex is switched on: Claude Code on the left, Codex on the right). **Windows 11 hides new icons** under the `^`
+- A gauge icon appears in the notification area (a tall bar for the session limit with a thin weekly strip under it; two side-by-side gauges once Codex is switched on: Claude Code on the left, Codex on the right). **Windows 11 hides new icons** under the `^`
   arrow: open it and drag the icon onto the taskbar to keep it visible.
 - A small widget appears at the top-right of your main monitor. Drag it anywhere.
 - Within about 30 seconds the tooltip and widget show your session and weekly limits.
@@ -58,7 +58,8 @@ Download `agent-usage-monitor-<version>-windows-x64-portable.zip`, unzip anywher
    drag **Agent Usage Monitor** to Applications.
 2. The first launch is blocked as an unidentified developer (the app is not notarized yet): open
    **Applications**, **right-click the app > Open > Open**.
-3. A gauge with the session percentage appears in the menu bar (no Dock icon). Click it for the menu.
+3. A gauge with the session percentage appears in the menu bar, with a thin strip under it for the weekly limit
+   and text such as `4|100%` (session|weekly) beside it (no Dock icon). Click it for the menu.
 4. Requirements: Claude Code (and/or Codex CLI) installed and signed in, macOS 11 or later.
    If the app says the CLI was not found, set its path in **Settings…**.
 5. Notifications appear as coming from **Script Editor**; allow them when macOS asks.

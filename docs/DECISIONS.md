@@ -32,3 +32,10 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   Developer ID or notarization yet (none of the `MACOS_*` signing secrets is set; the owner accepts the "unidentified developer" prompt for the pre-release
   stage). Alternatives: Sparkle (a second packaging and appcast system, needs hosting), a combined signed list
   (would change what Windows clients read), a `.app.zip` asset instead of the DMG (an extra release file).
+- **D-008 The tray icon draws the weekly limit as a strip under the session bar (2026-12, option 8 of a mock-up).**
+  The icon followed only the session limit, so a used-up weekly limit (blocking all use) looked green. Chosen: keep
+  the session bar and add a thin horizontal strip per provider for the highest non-session limit, so both limits
+  are always visible. Alternatives: show the worst limit once it is 90%+ (clearest alert, hides the session
+  value), always the worst limit (loses the session signal), two vertical bars per provider (bars only 2 px wide
+  at 16 px). No strip when the provider has no session window, so one limit is never drawn twice. All
+  coordinates are even so the 16 px downscale stays crisp.
