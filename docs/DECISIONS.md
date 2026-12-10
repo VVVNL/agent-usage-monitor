@@ -52,7 +52,7 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   **Update 2026-12-07:** 0.11.10 still showed the error after an update with `PATH entries: 29, registry PATH
   entries: 28, LOCALAPPDATA` correct, so the lookup inputs were fine and the retry did not help in that process:
   either the lookup returned no file or the file was found but could not be started. The message now names the path
-  tried and whether the file exists. Cause still open.
+  tried and whether the file exists. Cause then still open (found later: D-010).
   **Update 2026-12-10:** the error text is now also logged once per new message (`diagnostics.log`), because a
   manual restart clears the error from the app and the cause could not be read afterwards. The 0.11.12 update
   relaunch was seen failing again; the text was not captured.

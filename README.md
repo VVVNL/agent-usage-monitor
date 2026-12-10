@@ -5,7 +5,7 @@ subscription limits you have used (session, weekly and any model-specific limit)
 which Claude Code sessions are working right now, with alerts before you run out. **Codex CLI** limits are
 supported experimentally.
 
-**Status: 0.11.13 beta.** Download from [GitHub Releases](https://github.com/VVVNL/agent-usage-monitor/releases).
+**Status: 0.11.14 beta.** Download from [GitHub Releases](https://github.com/VVVNL/agent-usage-monitor/releases).
 Website: <https://vvvnl.github.io/agent-usage-monitor/>.
 
 ### Platforms
@@ -21,7 +21,7 @@ Website: <https://vvvnl.github.io/agent-usage-monitor/>.
 | | Limits | Session activity | Status |
 |---|---|---|---|
 | **Claude Code** | Session, weekly, per-model weekly; plan and login state | Working / needs input / finished, plus the WSL bridge on Windows | Verified on Windows, and with `aum` on Linux |
-| **Codex CLI** | Session, weekly, extra metered buckets, free "rate limit reset" credits | Not available (Codex has no session-listing interface) | **Beta, off by default** (Settings). Built from Codex's published schema. **Seen working against a real Codex on a Mac** (weekly limit and reset time shown) and in use on Windows, where it can show "not found" right after an automatic update until a manual restart (cause open, [D-009](docs/DECISIONS.md)). Not yet compared with `/status` |
+| **Codex CLI** | Session, weekly, extra metered buckets, free "rate limit reset" credits | Not available (Codex has no session-listing interface) | **Beta, off by default** (Settings). Built from Codex's published schema. **Seen working against a real Codex on a Mac** (weekly limit and reset time shown) and in use on Windows, where up to 0.11.13 it could show "not found" right after an automatic update until a manual restart (fixed in 0.11.14, [D-010](docs/DECISIONS.md)). Not yet compared with `/status` |
 
 See [Pending verification](#pending-verification) for exactly what must be checked before 1.0.
 
@@ -182,8 +182,8 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
   JSON schema (`GetAccountRateLimitsResponse`); the fixtures in `tests/fixtures/codex` are derived from it,
   except the reset-credit shape, which was captured from a real account (2026-12-10; ids replaced and one
   extra used credit added by hand). The adapter
-  retries once if the first answer has no windows (a documented quirk). After an automatic update on Windows,
-  Codex can show "not found" until the app is restarted by hand (cause not yet found, D-009).
+  retries once if the first answer has no windows (a documented quirk). Up to 0.11.13, after an automatic update on Windows,
+  Codex could show "not found" until the app was restarted by hand; fixed from the update to 0.11.14 (D-010).
 - **macOS support is beta.** See [macOS notes](#macos-notes).
 - The widget window is opaque with whole-window opacity and rounded corners from Windows 11 itself
   (square on Windows 10); on macOS the corners are clipped by the window's layer and the window background
@@ -330,8 +330,7 @@ These were deliberately deferred and must be done before 1.0:
 - [ ] **Codex against a real Codex.** Seen working on a Mac (a screenshot) and in use on Windows; the
       reset-credit fixture's shape was captured from a real account (ids replaced). Still to do: run `aum --codex`, compare
       with `/status` in Codex, replace the other schema-derived fixtures with real captures (redacted), and
-      find why Codex is "not found" after an automatic update on Windows (D-009: the next occurrence is now
-      logged in `diagnostics.log`).
+      confirm Codex is found after an automatic update on Windows from 0.11.14 on (cause found and fixed, D-010).
 - [ ] **A real Mac, the rest.** The widget works (screenshot) and CI covers launch. Install the DMG (right-click > Open) and confirm the rounded corners and the app icon in Finder, then check: menu bar text, widget placement
       on the main and a second display, Esc/R, opacity, always-on-top, notifications, launch at login,
       `claude` found when started from Finder, Quit leaves nothing running.
@@ -352,8 +351,9 @@ These were deliberately deferred and must be done before 1.0:
 - [ ] **Code signing** (optional, removes the SmartScreen warning).
 - [ ] **Self-update on Windows, the loose ends.** It has run for real across several signed releases on a
       Windows machine (2026-12-01 and 2026-12-07 updates, among others); two bugs found that way are fixed
-      ("Show widget" switched off, 0.11.11) or narrowed down (Codex "not found" after the restart, D-009).
-      Still to do: confirm `updates\` in the settings folder is cleaned up after an update, and close D-009.
+      ("Show widget" switched off, 0.11.11) or traced (Codex "not found" after the restart, fixed in 0.11.14, D-010).
+      Still to do: confirm `updates\` in the settings folder is cleaned up after an update, and see Codex found
+      after an update from 0.11.14 on.
 - [ ] **Resizable widget on a real Mac.** Same code as Windows (grip, saved width, "Reset size"); the Windows build
       was tried by hand. On a Mac, check that the grip drags smoothly, the rounded corners and shadow follow the
       new size, the width is remembered and a second display with other scaling keeps the apparent size.
@@ -379,7 +379,7 @@ These were deliberately deferred and must be done before 1.0:
 | 0.2 | Floating widget |
 | 0.9 | Settings, alerts, launch at login, installer, documentation |
 | 0.10 | Codex CLI provider, macOS support (both unproven on real hardware/software) |
-| **0.11 (this, 0.11.13)** | Session activity (working / needs input / finished) with the WSL bridge, Claude Code only; release builds for Windows, macOS and Linux (`aum`); optional update notifications; website |
+| **0.11 (this, 0.11.14)** | Session activity (working / needs input / finished) with the WSL bridge, Claude Code only; release builds for Windows, macOS and Linux (`aum`); optional update notifications; website |
 | 1.0 | After the pending verification above |
 | later | Code signing, Codex session activity (through Codex hooks), a Linux tray app |
 
