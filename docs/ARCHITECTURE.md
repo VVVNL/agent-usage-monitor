@@ -3,16 +3,21 @@
 ```
 crates/
   core        domain models, provenance, the Provider trait, the stateless pace forecast (`forecast`)   (no I/O)
-  providers   Claude adapter (runs the CLI, parses /usage) and Codex adapter
-              (JSON-RPC over `codex app-server`)                 (spawns processes)
-  collector   per-provider polling tasks, backoff, cache         (tokio)
+  providers   Claude adapter (runs the CLI, parses /usage; `claude/activity.rs` parses `claude agents --json`
+              and holds the WSL bridge) and Codex adapter (JSON-RPC over `codex app-server`: limits and
+              reset credits); `runner.rs` finds the CLIs (process and Windows registry `PATH`, known
+              folders, looked up again on every poll: D-004, D-009) and runs them with a timeout
+                                                                 (spawns processes)
+  collector   per-provider polling tasks, backoff, cache; a separate session-activity poller
+              (`activity.rs`: fast while busy, slow when quiet)  (tokio)
   store       settings / cache / notified files, monitor placement (JSON, atomic writes)
   app         tray / menu bar + widget + settings UI             (Windows + macOS shell, tested logic; `diagnostics` builds the redacted bug-report text)
   platform    the only unsafe code, one module per OS: opacity, rounded corners, monitors,
               launch at login, notifications (Windows: Win32/registry/WinRT; macOS: AppKit/LaunchAgent/osascript)
   update      optional "is there a newer release?" check: GitHub release list via the system `curl`,
-              version rules, throttling, remembered result; and, for setup-installed Windows copies, the
-              verified download of the installer or macOS disk image (signed checksum list + SHA-256, Ed25519); on macOS
+              version rules, throttling, remembered result; and the verified download of the installer
+              (setup-installed Windows copies) or disk image (macOS apps in a writable folder): signed
+              checksum list + SHA-256, Ed25519; on macOS
               also `macos.rs` and `macos/swap.sh`, the helper that replaces the app bundle after the app quits. The pure
               logic is tested with a scripted `curl`, the helper with stand-in tools; the shell only runs either after
               the user confirms
@@ -26,6 +31,8 @@ claude CLI --(providers::claude)--> ProviderSnapshot --(collector)--> watch chan
                                                                               |-> tray (view.rs)
                                                                               |-> widget (widget.rs)
                                                                               |-> alerts (notify.rs) -> toast
+                                                                              |-> diagnostics.log (each new error once)
+claude agents --json --(collector::activity)--> activity counts --> tray dot, widget chips, session alerts
 ```
 
 - **One task per provider.** A provider that is slow, failing or panicking cannot affect another; each
@@ -55,5 +62,6 @@ policy, folder opener).
 
 ## Testing
 
-`cargo test --workspace` runs on Linux and Windows. GUI behaviour needs a real Windows session; the
-README lists what has been verified and how.
+`cargo test --workspace` runs on Linux, Windows and macOS (CI runs all three; the macOS job can be skipped
+with `SKIP_MACOS`). GUI behaviour needs a real Windows session or Mac; the README lists what has been
+verified and how.

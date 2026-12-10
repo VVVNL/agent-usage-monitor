@@ -1,6 +1,7 @@
 # Decisions
 
 Short log of significant decisions with the reason. Newest last. Roadmap: [ROADMAP.md](ROADMAP.md).
+D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-widget-on-top`, not here.
 
 - **D-001 Updates without an update server (2026-11).** GitHub Releases is the static host; CI signs
   `SHA256SUMS.txt` (Ed25519, secret `UPDATE_SIGNING_KEY`), the public key is compiled in; the app verifies

@@ -1,6 +1,6 @@
 # Installing Agent Usage Monitor
 
-Windows 10 or 11 (64-bit) is the tested platform. A macOS build (beta, seen running on a real Mac) and a
+Windows 11 (64-bit) is the tested platform (Windows 10 should work but has not been tried). A macOS build (beta, seen running on a real Mac) and a
 Linux command-line tool are also published; see their sections below. No developer tools needed.
 
 ## Before you start
@@ -38,6 +38,8 @@ notarized). The portable zip, an app running from the disk image or from Downloa
 release page instead. See [PRIVACY.md](PRIVACY.md#installing-an-update-setup-installed-windows-copies-and-macos-apps)
 for exactly what happens.
 
+By hand: run the new installer over the old one (your settings are kept). Portable: replace the `.exe`.
+
 ## Option B: portable
 
 Download `agent-usage-monitor-<version>-windows-x64-portable.zip`, unzip anywhere, and run
@@ -66,7 +68,7 @@ Download `agent-usage-monitor-<version>-windows-x64-portable.zip`, unzip anywher
 6. Later versions can be installed from inside the app when it sits in `/Applications` (the prompt in step 2
    is only for the first install): see [Updating](#updating).
 
-Settings live in `~/Library/Application Support/AgentUsageMonitor/config`. Uninstall: turn off
+Settings live in `~/Library/Application Support/AgentUsageMonitor`. Uninstall: turn off
 *Launch at login*, quit, delete the app and that folder.
 
 ## Linux (command-line tool only)
@@ -78,7 +80,11 @@ tar -xzf aum-<version>-linux-x64.tar.gz
 ./aum-<version>-linux-x64/aum            # Claude Code
 ./aum-<version>-linux-x64/aum --json     # machine-readable
 ./aum-<version>-linux-x64/aum --codex    # Codex CLI (experimental)
+./aum-<version>-linux-x64/aum --claude --codex   # both
 ```
+
+`--claude-path <path>` and `--codex-path <path>` point it at a CLI that is not on your `PATH`; `aum --help`
+lists the options. The Linux tool does not update itself: it never checks for new versions.
 
 Compare the archive with `SHA256SUMS-linux.txt` (`sha256sum -c SHA256SUMS-linux.txt`). Tested with Claude
 Code in WSL Ubuntu. The same tool is included as `aum.exe` in the Windows downloads.
@@ -88,10 +94,6 @@ Code in WSL Ubuntu. The same tool is included as `aum.exe` in the Windows downlo
 Codex is off by default. Install Codex and sign in with your ChatGPT account (`codex`), then switch
 on **Monitor Codex CLI** in Settings. API-key logins have no subscription limits and are reported as
 not available.
-
-## Updating
-
-Run the new installer over the old one (your settings are kept). Portable: replace the `.exe`.
 
 ## Uninstalling
 
@@ -108,4 +110,10 @@ Run the new installer over the old one (your settings are kept). Portable: repla
 | `settings.json` | your preferences and the widget position |
 | `cache.json` | last known limits, shown (marked stale) right after a restart |
 | `notified.json` | alerts already shown, so a restart never repeats them |
-| `diagnostics.log` | our own status lines (alert titles, failures, and each new provider error message such as "Codex CLI not found (… tried <path>)"); never credentials or conversation text |
+| `diagnostics.log` | our own status lines (started afresh once it passes 64 KB) (alert titles, failures, and each new provider error message such as "Codex CLI not found (… tried <path>)"); never credentials or conversation text |
+| `update.json` | the update check's last result (after the first check, daily or by hand) |
+| `startup-error.txt` | why the app could not start, if that ever happens |
+| `diagnostics-report.txt` | the Copy diagnostics report, only when there was no clipboard |
+| `updates\` | a downloaded update while it is being installed; deleted at the next start |
+
+On macOS the same files are in `~/Library/Application Support/AgentUsageMonitor`.

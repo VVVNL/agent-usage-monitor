@@ -64,7 +64,11 @@ h2 { font-size: 30px; letter-spacing: -.01em; margin: 0 0 28px; text-align: cent
 .bar .row b { font-weight: 600; }
 .bar .row span { font-weight: 600; }
 .track { height: 6px; border-radius: 3px; background: #4e4e56; margin: 3px 0; overflow: hidden; }
-.track i { display: block; height: 100%; border-radius: 3px; }
+.track { position: relative; }
+.track i { position: absolute; left: 0; top: 0; display: block; height: 100%; border-radius: 3px; }
+.track i.ghost { opacity: .38; }
+.bar small.pace { display: block; }
+.credits { color: #34c759; font-size: 10px; margin-top: 6px; }
 .bar small { color: #a8a8b3; font-size: 10px; }
 .chip { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-top: 10px; }
 .chip i { width: 8px; height: 8px; border-radius: 50%; background: #0a84ff; }
@@ -164,28 +168,29 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
     <h2>What you&rsquo;re looking at</h2>
     <div class="explain">
       <div class="figure">
-        <div class="wd" role="img" aria-label="The widget: Claude Code session 35 percent, resets in 4 hours; weekly 82 percent, resets in 4 days; 2 sessions working. Codex CLI weekly 7 percent. Updated 1 minute ago.">
+        <div class="wd" role="img" aria-label="The widget: Claude Code session 35 percent, resets in 1 hour 50 minutes, about 55 percent by reset; weekly 62 percent, resets in 2 days, about 88 percent by reset; 2 sessions working. Codex CLI weekly 7 percent, 2 free resets. Updated 1 minute ago.">
           <div class="head">
             <span class="title">Claude Code</span>
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M3 9L7 5L11 9"/></svg></span>
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M12 7A5 5 0 1 1 8 2.2"/><path d="M6 0L10.4 2.2L6.2 5Z" fill="currentColor"/></svg></span>
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5"/></svg></span>
           </div>
-          <div class="part bar"><span class="num" aria-hidden="true">1</span><div class="row"><b>Session</b><span>35%</span></div><div class="track"><i style="width:35%;background:#34c759"></i></div><small>resets in 4h 04m</small></div>
-          <div class="part bar"><span class="num" aria-hidden="true">2</span><div class="row"><b>Weekly</b><span>82%</span></div><div class="track"><i style="width:82%;background:#ffb300"></i></div><small>resets in 4d 12h</small></div>
+          <div class="part bar"><span class="num" aria-hidden="true">1</span><div class="row"><b>Session</b><span>35%</span></div><div class="track"><i class="ghost" style="left:calc(35% - 3px);width:calc(20% + 3px);background:#34c759"></i><i style="width:35%;background:#34c759"></i></div><small>resets in 1h 50m</small><small class="pace">~55% by reset</small></div>
+          <div class="part bar"><span class="num" aria-hidden="true">2</span><div class="row"><b>Weekly</b><span>62%</span></div><div class="track"><i class="ghost" style="left:calc(62% - 3px);width:calc(26% + 3px);background:#ffb300"></i><i style="width:62%;background:#34c759"></i></div><small>resets in 2d 2h</small><small class="pace" style="color:#ffb300">~88% by reset</small></div>
           <div class="part chip"><span class="num" aria-hidden="true">3</span><i></i>2 working</div>
           <div class="part upd"><span class="num" aria-hidden="true">4</span>Updated 1 min ago</div>
           <div class="divider"></div>
           <div class="head"><span class="title">Codex CLI</span></div>
-          <div class="bar"><div class="row"><b>Weekly</b><span>7%</span></div><div class="track"><i style="width:7%;background:#34c759"></i></div><small>resets in 5d 4h</small></div>
+          <div class="bar"><div class="row"><b>Weekly</b><span>7%</span></div><div class="track"><i class="ghost" style="left:calc(7% - 3px);width:calc(20% + 3px);background:#34c759"></i><i style="width:7%;background:#34c759"></i></div><small>resets in 5d 4h</small><small class="pace">~27% by reset</small></div>
+          <div class="credits">2 free resets · next expires in 2d 3h</div>
           <div class="upd">Updated 1 min ago</div>
         </div>
-        <div class="compact" role="img" aria-label="Compact mode: Claude Code 35 percent and 82 percent, 2 working">Claude Code&nbsp; 35% · 82% <i></i><span>2</span></div>
-        <p class="cap">Codex CLI appears below Claude Code when you turn it on. Prefer it tiny? Switch to compact mode.</p>
+        <div class="compact" role="img" aria-label="Compact mode: Claude Code 35 percent and 62 percent, 2 working">Claude Code&nbsp; 35% · 62% <i></i><span>2</span></div>
+        <p class="cap">Codex CLI appears below Claude Code when you turn it on, with any free limit resets you have. Drag the corner to make the widget wider, or switch to compact mode to make it tiny.</p>
       </div>
       <ol class="legend">
-        <li><span class="n">1</span><div><h3>Session limit</h3><p>How much of your current session allowance you&rsquo;ve used, and when it starts over.</p></div></li>
-        <li><span class="n">2</span><div><h3>Weekly limit</h3><p>The same for the whole week. The bar turns <span class="sw" style="background:#34c759"></span>green, <span class="sw" style="background:#ffb300"></span>amber from 75%, and <span class="sw" style="background:#eb4034"></span>red from 90%.</p></div></li>
+        <li><span class="n">1</span><div><h3>Session limit</h3><p>How much of your current session allowance you&rsquo;ve used, and when it starts over. The faded part of the bar is an estimate of where you&rsquo;ll be at the reset if you keep going at the same pace; it turns red, with &ldquo;Runs out in&nbsp;&hellip;&rdquo;, if you&rsquo;d hit the limit first.</p></div></li>
+        <li><span class="n">2</span><div><h3>Weekly limit</h3><p>The same for the whole week (on Windows the tray icon shows it too, as a thin strip under the session bar; on a Mac the menu bar shows both numbers). The bar turns <span class="sw" style="background:#34c759"></span>green, <span class="sw" style="background:#ffb300"></span>amber from 75%, and <span class="sw" style="background:#eb4034"></span>red from 90%.</p></div></li>
         <li><span class="n">3</span><div><h3>Is Claude working?</h3><p>How many Claude Code sessions are busy right now. It also tells you when one is waiting for your answer, or has just finished.</p></div></li>
         <li><span class="n">4</span><div><h3>How fresh the numbers are</h3><p>It checks every few minutes (you choose how often). If the numbers get old, it says so.</p></div></li>
       </ol>
@@ -200,8 +205,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
       <div class="col">
         <h3>Your computer</h3>
         <ul class="ok-list">
-          <li><b>Windows 10 and 11</b> <span class="pill ok">Tested</span><br><span>Tray icon and floating widget. Tested on Windows 11.</span></li>
-          <li><b>macOS</b> <span class="pill beta">Beta</span><br><span>Menu bar and floating widget. Works on a real Mac; still beta, so expect rough edges.</span></li>
+          <li><b>Windows 11</b> <span class="pill ok">Tested</span><br><span>Tray icon and floating widget. Windows 10 should work too but hasn&rsquo;t been tried.</span></li>
+          <li><b>macOS</b> <span class="pill beta">Beta</span><br><span>Menu bar and floating widget. Seen running on a real Mac; the menu bar, notifications and launch at login are not yet confirmed, so expect rough edges.</span></li>
           <li><b>Linux</b> <span class="pill plain">Command line</span><br><span>No widget yet: the <code>aum</code> command prints your limits in a terminal.</span></li>
         </ul>
       </div>
@@ -209,7 +214,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
         <h3>Your coding agent</h3>
         <ul class="ok-list">
           <li><b>Claude Code</b> <span class="pill ok">Supported</span><br><span>Session and weekly limits, reset times, and which sessions are working or waiting for you.</span></li>
-          <li><b>Codex CLI</b> <span class="pill beta">Beta</span><br><span>Session and weekly limits. Off until you turn it on in Settings. Seen working with a real Codex on a Mac; not yet tried on Windows.</span></li>
+          <li><b>Codex CLI</b> <span class="pill beta">Beta</span><br><span>Session and weekly limits, plus any free limit resets. Off until you turn it on in Settings. Seen working with a real Codex on a Mac and in use on Windows.</span></li>
         </ul>
       </div>
     </div>
@@ -229,7 +234,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
       <li><span class="n">2</span><div><h3>Download and install</h3>
         <p class="os os-win">Get <code>agent-usage-monitor-&hellip;-setup.exe</code> from the releases page and run it. No admin rights needed. Windows may say &ldquo;unknown publisher&rdquo; because the app isn&rsquo;t signed yet: choose <em>More info</em>, then <em>Run anyway</em>.</p>
         <p class="os os-mac">Get <code>agent-usage-monitor-&hellip;-macos-universal.dmg</code> (Apple silicon and Intel), open it and drag the app to Applications. The first time, right-click the app and choose <em>Open</em>. If that option is missing, try to open it once, then go to System Settings &rsaquo; Privacy &amp; Security and choose <em>Open Anyway</em>.</p>
-        <p class="os os-linux">There is no widget for Linux yet. Get <code>aum-&hellip;-linux-x64.tar.gz</code>, unpack it and run <code>./aum</code> to print your limits in the terminal (<code>--json</code> for scripts, <code>--codex</code> for Codex).</p></div></li>
+        <p class="os os-linux">There is no widget for Linux yet. Get <code>aum-&hellip;-linux-x64.tar.gz</code>, unpack it and run <code>./aum-&hellip;-linux-x64/aum</code> to print your limits in the terminal (<code>--json</code> for scripts, <code>--codex</code> for Codex).</p></div></li>
       <li><span class="n">3</span><div><h3>Look at your screen</h3>
         <p class="os os-win">The widget appears in the top-right corner and an icon appears in the system tray. Drag the widget anywhere; right-click the tray icon for settings.</p>
         <p class="os os-mac">The widget appears in the top-right corner and a gauge appears in the menu bar (there is no Dock icon). Drag the widget anywhere; click the menu bar item for settings, where you can also turn on Codex.</p>
@@ -242,7 +247,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
 <section id="privacy">
   <div class="wrap trust">
     <h2>Stays on your computer</h2>
-    <p>It asks Claude Code for the same numbers you&rsquo;d see by typing <code>/usage</code> (and asks Codex for its own, if you turn that on). It never reads your passwords or conversations, sends none of your data anywhere, and checking doesn&rsquo;t use up your allowance. The only thing it can ask the internet, if you allow it, is whether a newer version exists.</p>
+    <p>It asks Claude Code for the same numbers you&rsquo;d see by typing <code>/usage</code> (and asks Codex for its own, if you turn that on). It never reads your passwords or conversations, sends none of your data anywhere, and checking doesn&rsquo;t use up your allowance. The only thing it can ask the internet, if you allow it, is whether a newer version exists. When one does, it can install it for you after you click (Windows installer and Mac app in Applications), and only once the download matches the project&rsquo;s signature.</p>
     <p class="fine"><a href="https://github.com/VVVNL/agent-usage-monitor/blob/main/docs/PRIVACY.md">Privacy details</a></p>
   </div>
 </section>

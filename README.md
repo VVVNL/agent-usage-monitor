@@ -21,7 +21,7 @@ Website: <https://vvvnl.github.io/agent-usage-monitor/>.
 | | Limits | Session activity | Status |
 |---|---|---|---|
 | **Claude Code** | Session, weekly, per-model weekly; plan and login state | Working / needs input / finished, plus the WSL bridge on Windows | Verified on Windows, and with `aum` on Linux |
-| **Codex CLI** | Session, weekly, extra metered buckets | Not available (Codex has no session-listing interface) | **Beta, off by default** (Settings). Built from Codex's published schema. **Seen working against a real Codex on a Mac** (weekly limit and reset time shown); not yet compared with `/status`, and not yet tried on Windows |
+| **Codex CLI** | Session, weekly, extra metered buckets, free "rate limit reset" credits | Not available (Codex has no session-listing interface) | **Beta, off by default** (Settings). Built from Codex's published schema. **Seen working against a real Codex on a Mac** (weekly limit and reset time shown) and in use on Windows, where it can show "not found" right after an automatic update until a manual restart (cause open, [D-009](docs/DECISIONS.md)). Not yet compared with `/status` |
 
 See [Pending verification](#pending-verification) for exactly what must be checked before 1.0.
 
@@ -65,7 +65,7 @@ this app never opens `~/.codex/auth.json`.
 
 ## Update notifications (optional)
 
-The app can tell you when a newer version exists. It is **off until you say yes** (asked once, a few
+The app can tell you when a newer version exists. It is **off until you say yes** (asked once, about 20
 seconds after the first start; Settings > Updates changes it). Once a day it asks GitHub for the list of
 releases through the system's `curl`; the tray menu's "Check for updates…" and Settings > Updates > "Check now"
 ask on demand. When a newer version exists the menu shows "Update available: X" and you get one
@@ -138,7 +138,7 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
   There is no taskbar button.
 - **Pace estimate** (in the full widget): from one reading alone, "35% used, resets in 4h 04m" says how much
   of the window has gone (the session is 5 hours, the weekly limit 7 days). The bar shows it as a **faded
-  extension from the fill to where it is expected to end at the reset**, in the estimate's colour (grey-green
+  extension from the fill to where it is expected to end at the reset**, in the estimate's colour (faded green
   when comfortable, amber from 85%, red when the average pace so far would reach the limit first, in which
   case the extension runs to the end of the bar), with a short line under the bar: `~84% by reset` or
   `Runs out in ~1h 44m`. The bar also carries the estimate as its accessible description. It needs no history, so
@@ -151,7 +151,9 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
   own recent log lines. It contains no usage numbers, conversations, accounts or file paths (your home folder
   and user names are replaced, e-mail addresses removed), is cut to 8 KB, and goes to the clipboard only when
   you click (or, if there is no clipboard, to `diagnostics-report.txt` in the settings folder). See
-  [docs/PRIVACY.md](docs/PRIVACY.md#copy-diagnostics).
+  [docs/PRIVACY.md](docs/PRIVACY.md#copy-diagnostics). Each new provider error message (for example
+  "Codex CLI not found" with the path it tried) is also written once to `diagnostics.log`, so it survives a
+  restart and shows up in the report.
 - **Settings…** (tray menu): provider on/off, path to the `claude` program, refresh interval
   (a dropdown of 1/5/15/30 minutes, default 5, plus a box to enter any whole number of minutes from 1 to 1440), launch at login, all widget options, and notification levels.
   Changes apply immediately.
@@ -175,9 +177,13 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
 - `/usage` reflects the account, but its "what's contributing" section is a local estimate and is
   deliberately ignored.
 - API-key logins have no subscription limits and show as "not available" (Claude Code and Codex).
-- **Codex support has been seen on one real Codex only** (a Mac, 2026-11-26). Field names come from
-  Codex's published JSON schema (`GetAccountRateLimitsResponse`), and the fixtures in `tests/fixtures/codex`
-  are derived from it, not captured. The adapter retries once if the first answer has no windows (a documented quirk).
+- **Codex support is still beta.** It has been seen working on a real Mac (2026-11-26) and is in use on
+  Windows, but it has not been compared with Codex's own `/status`. Field names come from Codex's published
+  JSON schema (`GetAccountRateLimitsResponse`); the fixtures in `tests/fixtures/codex` are derived from it,
+  except the reset-credit shape, which was captured from a real account (2026-12-10; ids replaced and one
+  extra used credit added by hand). The adapter
+  retries once if the first answer has no windows (a documented quirk). After an automatic update on Windows,
+  Codex can show "not found" until the app is restarted by hand (cause not yet found, D-009).
 - **macOS support is beta.** See [macOS notes](#macos-notes).
 - The widget window is opaque with whole-window opacity and rounded corners from Windows 11 itself
   (square on Windows 10); on macOS the corners are clipped by the window's layer and the window background
@@ -188,21 +194,22 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
 
 ## macOS notes
 
-Written without access to a Mac, so treat the first macOS release as a beta to be tested. **0.11.0 did not
+The macOS build was first written without access to a Mac, so treat it as a beta. **0.11.0 did not
 start on a Mac**: the single-instance lock used a relative file name, which macOS resolves against `/` when
 the app is opened from Finder, so it failed with "file open or create error" and quit (found by running the
 released DMG on a macOS runner, `.github/workflows/macos-smoke.yml`). Fixed in 0.11.1 (the lock is now an
 absolute path in the temporary folder, a lock failure no longer stops the app, and a startup failure shows a
 notification). 0.11.2 then fixed a second Mac-only problem (the newer `resets Nov 26 at 12:19am` wording).
-A user has since run it on a real Mac (screenshot 2026-11-26: widget showing Claude Code and Codex limits),
-and this version rounds the widget's corners and gives the app an icon. Still unconfirmed on a Mac: the menu bar
-item's look, notifications, launch at login and a second display:
+A user has since run it on a real Mac (screenshot 2026-11-26: widget showing Claude Code and Codex limits).
+0.11.3 rounded the widget's corners and gave the app an icon, 0.11.8 made the widget resizable and 0.11.9 added
+self-update for apps in `/Applications`; none of these has been seen on a real Mac yet. Also unconfirmed on a
+Mac: the menu bar item's look, notifications, launch at login and a second display:
 
 - It type-checks and passes Clippy for `aarch64-apple-darwin` and `x86_64-apple-darwin`, the text
   helpers (notification script, LaunchAgent plist) are unit-tested on every OS, the packaging
   files are validated, and CI starts the built app on a real macOS runner (`macos-smoke.yml`).
 - A menu bar item (the same icon, with the percentage next to it; with Claude Code and Codex both on, one
-  value each, `82% · 7%`, Claude Code first, a dash for a provider without a current value) and the same
+  value each, `82|40% · 7%` (session|weekly), Claude Code first, a dash for a provider without a current value) and the same
   floating widget. The
   app runs as an accessory app: no Dock icon. The widget corners are rounded (10 pt, clipped on the content
   view's layer; the window background is clear). The app has an icon (`packaging/macos/AppIcon.icns`,
@@ -310,25 +317,28 @@ test method, so on-screen appearance was checked from toolkit-rendered images in
 |---|---|
 | Codex parsers and adapter against the published schema, with a scripted fake `app-server` (handshake order, signed-out, API key, RPC errors, empty-then-retry, silent server, process always closed, email never read) | 20 tests pass |
 | `aum --codex` with Codex not installed | Verified: clear "not found" error, exit code 1 |
-| Codex against a real `codex app-server` | **Not verified** (no Codex CLI available; install was declined for now) |
+| Codex against a real `codex app-server` | **Not verified** in 0.10 (no Codex CLI available). Since seen on a real Mac and in use on Windows; see [Pending verification](#pending-verification) |
 | macOS: type-check and Clippy for both Mac targets; a deliberate error proved the macOS-only code is compiled | Verified |
 | macOS: notification text, LaunchAgent plist (also parsed with a strict plist parser), CLI search paths, `Info.plist` | Verified in unit tests / by parsing |
-| macOS: launching, menu bar item, widget, notifications, launch at login, DMG | **Not verified** (no Mac) |
+| macOS: launching, menu bar item, widget, notifications, launch at login, DMG | **Not verified** in 0.10 (no Mac). Launch and the widget have since been seen; see [macOS notes](#macos-notes) |
 | Windows after the cross-platform refactor: widget placement/opacity, tray, Settings window with the new Codex controls, Codex switched on and off through the real window (tray gains a clear "Codex CLI not found" section, widget grows, Claude unaffected), clean Quit | Verified |
 
 ## Pending verification
 
 These were deliberately deferred and must be done before 1.0:
 
-- [ ] **Codex against a real Codex.** Seen working on a Mac (a screenshot). Still to do: run
-      `aum --codex`, compare with `/status` in Codex, replace the schema-derived fixtures with real
-      captures (redacted), and try it on Windows.
+- [ ] **Codex against a real Codex.** Seen working on a Mac (a screenshot) and in use on Windows; the
+      reset-credit fixture's shape was captured from a real account (ids replaced). Still to do: run `aum --codex`, compare
+      with `/status` in Codex, replace the other schema-derived fixtures with real captures (redacted), and
+      find why Codex is "not found" after an automatic update on Windows (D-009: the next occurrence is now
+      logged in `diagnostics.log`).
 - [ ] **A real Mac, the rest.** The widget works (screenshot) and CI covers launch. Install the DMG (right-click > Open) and confirm the rounded corners and the app icon in Finder, then check: menu bar text, widget placement
       on the main and a second display, Esc/R, opacity, always-on-top, notifications, launch at login,
       `claude` found when started from Finder, Quit leaves nothing running.
-- [ ] **The shipped builds.** CI built and published v0.11.0 (`windows-msvc` installer and portable zip,
-      macOS DMG, Linux `aum`). Still to do: install and run the released installer and zip on Windows and
-      repeat the checks above; all earlier Windows checks used a `windows-gnu` development build.
+- [ ] **The shipped builds.** CI builds and publishes every release (`windows-msvc` installer and portable
+      zip, macOS DMG, Linux `aum`). The released Windows installer is in use on a real machine and has updated itself
+      across several releases. Still to do: the portable zip, and repeating the checks in the tables above on
+      a release build (they used a `windows-gnu` development build).
 - [ ] **By eye:** tray icon on a live taskbar at 100/150/200% scaling; drag the widget with the mouse;
       `Esc` and `R`; second monitor; rounded corners and opacity; a toast actually appearing, with the
       right name after installing.
@@ -336,15 +346,14 @@ These were deliberately deferred and must be done before 1.0:
       attribution shown at the bottom of Settings. Confirm that is acceptable for an MIT project (the
       alternatives are GPLv3 for the whole app, or a commercial licence).
 - [ ] **Pace estimate and Copy diagnostics on a real desktop.** Unit-tested, and the widget layout was
-      rendered and inspected. Not yet seen: the extra widget line in the running app, and the clipboard
+      rendered and inspected. Not yet seen: the extra widget line and the Codex reset-credit line in the running app, and the clipboard
       (`cargo test -p aum-platform -- --ignored` replaces the clipboard; it could not run on a locked PC,
       where Windows refuses all clipboard access). Try Settings > Help > Copy diagnostics and paste.
 - [ ] **Code signing** (optional, removes the SmartScreen warning).
-- [ ] **Self-update on Windows, end to end.** Built and unit-tested (scripted `curl`, OpenSSL-signed
-      fixtures); not yet run against a real signed release. Needs the update signing key set up
-      (docs/RELEASE_CHECKLIST.md, "Update signing key"), a release that carries `SHA256SUMS.txt.sig`, and a newer
-      release to update to: install the older setup, Settings > Updates > Check now > Install, and confirm the
-      new version runs and `updates\` is cleaned up.
+- [ ] **Self-update on Windows, the loose ends.** It has run for real across several signed releases on a
+      Windows machine (2026-12-01 and 2026-12-07 updates, among others); two bugs found that way are fixed
+      ("Show widget" switched off, 0.11.11) or narrowed down (Codex "not found" after the restart, D-009).
+      Still to do: confirm `updates\` in the settings folder is cleaned up after an update, and close D-009.
 - [ ] **Resizable widget on a real Mac.** Same code as Windows (grip, saved width, "Reset size"); the Windows build
       was tried by hand. On a Mac, check that the grip drags smoothly, the rounded corners and shadow follow the
       new size, the width is remembered and a second display with other scaling keeps the apparent size.
@@ -357,9 +366,10 @@ These were deliberately deferred and must be done before 1.0:
       is gone.
 - [ ] **Update check: what the user sees.** Verified: the request, answer parser and decision against this
       project's real public release list (v0.11.0, including the ETag "unchanged" answer), the one-time
-      question and its answers on Windows, and the failure path. Still to do when a release newer than the
-      installed one exists: see "Update available: X" in the tray menu, the notification, and the release
-      page opening (also on a Mac). `cargo test -p aum-update -- --ignored` repeats the live checks.
+      question and its answers on Windows, and the failure path; on Windows the install offer has been
+      used for the real updates above. Still to do: the "Update available"
+      notification appearing, the release page opening from a portable copy, and all of it on a Mac.
+      `cargo test -p aum-update -- --ignored` repeats the live checks.
 
 ## Roadmap
 

@@ -6,7 +6,7 @@ Use for every release. Tick each box in the release PR.
 
 - [ ] All items under **Pending verification** in the README are done or consciously waived.
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
-      `cargo test --workspace` pass locally and in CI (Linux and Windows).
+      `cargo test --workspace` pass locally and in CI (Linux, Windows and macOS).
 - [ ] Version bumped in the root `Cargo.toml` (`[workspace.package]`) and `Cargo.lock` updated.
 - [ ] `CHANGELOG.md` updated; breaking or visible changes called out.
 - [ ] `python3 scripts/third_party.py` re-run; any new licence reviewed. Slint attribution still shown
@@ -131,7 +131,8 @@ publishes it to GitHub Pages whenever `site/**` changes on `main`.
   `https://vvvnl.github.io/agent-usage-monitor/`). GitHub Pages on a **private** repository needs a paid
   plan; on the free plan the repository must be **public**.
 - **Per release:** check the claims on the page still match the README's verification status (macOS and
-  Codex are described as unverified; change that wording only when they have been verified), the download
+  Codex are described as beta; drop that only when the README's pending items for them are done), that new
+  user-visible features are mentioned if they change what a user sees, the download
   notes (SmartScreen warning disappears once builds are signed), and the widget illustration still looks like
   the real widget.
 - **Preview locally:** open `site/index.html` in a browser; nothing else is needed.

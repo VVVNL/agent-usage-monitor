@@ -4,8 +4,9 @@ Thanks for helping. A few ground rules keep this app trustworthy:
 
 - **Never invent a number.** A metric is `Official`, `Measured` or `Estimated`, or it is absent.
   Unknown provider output must become an error, not a guess.
-- **Read-only and local.** No network code, no reading credentials, no modifying CLI files, no
-  conversation content, no telemetry.
+- **Read-only and local.** No network code apart from the optional update check and the update download
+  you confirm (the system `curl`, GitHub only; see docs/PRIVACY.md), no reading credentials, no modifying
+  CLI files, no conversation content, no telemetry.
 - **Keep decisions testable.** What to show and when to alert belongs in plain Rust with unit tests
   (`view`, `widget`, `notify`, `form`, `store`); `shell.rs` stays a thin Windows/macOS shell. `unsafe` is
   allowed only in `crates/platform`.
