@@ -173,6 +173,21 @@ pub fn toast(title: &str, body: &str) -> Result<(), String> {
     imp::toast(title, body)
 }
 
+/// Whether this process runs with Windows' RedirectionGuard enforced (it then cannot follow
+/// junctions made by a normal user). Inno Setup 6 passes it on to the app it starts after an update;
+/// the installer turns that off (D-010), and the app logs it at start in case it ever comes back.
+/// Always `false` off Windows or when it cannot be read.
+pub fn redirection_guard_enforced() -> bool {
+    #[cfg(windows)]
+    {
+        imp::redirection_guard_enforced()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Map 30..=100 % to a layered-window alpha byte.
 pub fn alpha_byte(percent: u8) -> u8 {
     ((percent.clamp(30, 100) as u32 * 255 + 50) / 100) as u8
@@ -234,6 +249,24 @@ mod imp {
             ));
         }
         TRUE
+    }
+
+    pub fn redirection_guard_enforced() -> bool {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentProcess, GetProcessMitigationPolicy, ProcessRedirectionTrustPolicy,
+        };
+        let mut flags: u32 = 0;
+        // SAFETY: the pseudo handle of the current process needs no closing; the buffer is a u32,
+        // the size of PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY, and its length is passed.
+        let ok = unsafe {
+            GetProcessMitigationPolicy(
+                GetCurrentProcess(),
+                ProcessRedirectionTrustPolicy,
+                (&mut flags as *mut u32).cast(),
+                std::mem::size_of::<u32>(),
+            )
+        };
+        ok != 0 && flags & 1 != 0 // bit 0: EnforceRedirectionTrust
     }
 
     pub fn registry_path() -> Option<String> {
@@ -399,6 +432,21 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Live, Windows only: start the test exe from a process that turned RedirectionGuard on for
+    /// itself (Inno Setup 6 does this and its children inherit it):
+    /// `<test exe> --ignored live_guard --nocapture` from such a process.
+    #[test]
+    #[ignore = "needs a parent process with RedirectionGuard on"]
+    fn live_guard_inherited_from_the_parent_reads_as_on() {
+        assert!(redirection_guard_enforced());
+    }
+
+    #[test]
+    fn a_normally_started_process_is_not_under_redirection_guard() {
+        // The test runner is started by cargo, not by an installer: the guard must read as off.
+        assert!(!redirection_guard_enforced());
+    }
 
     #[test]
     fn clipboard_text_for_windows_is_utf16le_with_a_byte_order_mark() {

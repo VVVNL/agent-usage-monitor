@@ -37,7 +37,7 @@ Open the settings folder from the tray menu (**Open settings folder**) to reach 
 
 | What you see | Why | What to do |
 |---|---|---|
-| **Codex CLI not found** | `codex` is not on the PATH this app was started with. A program only gets the `PATH` that existed when it started, so an app launched at login or relaunched by the installer (an update) can miss a CLI installed since. From 0.11.7 the app also reads your current `PATH` from the registry and looks in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` (the Codex desktop app) | Update. From the 0.11.10 the app also looks again on every refresh, so this clears by itself after a restart-less update (the error text then lists how many places were searched). If it persists, set Settings > Codex CLI > path (`where codex` shows it; npm installs are `%APPDATA%\npm\codex.cmd`) |
+| **Codex CLI not found** (often right after an automatic update, gone after a manual restart) | Before the fix in D-010: the installer restarted the app with Windows' RedirectionGuard on, which hides `codex.exe` behind the Codex app's folder links. Otherwise: `codex` is not on any `PATH` the app can see | Update (the update *to* the fixed version may still show it once: restart by hand). If `diagnostics.log` says "started with RedirectionGuard enforced", restart the app from the Start menu. If it persists, set Settings > Codex CLI > path (`where codex` shows it) |
 | **Not logged in** for Codex | Codex is not signed in | Run `codex` and sign in with ChatGPT |
 | **Not available: …ChatGPT account** | Codex uses an API key | Sign in with ChatGPT to get subscription limits |
 | **Error: unexpected rate-limit response** | A Codex update changed `app-server` | Update Agent Usage Monitor; Codex's `app-server` is labelled experimental |

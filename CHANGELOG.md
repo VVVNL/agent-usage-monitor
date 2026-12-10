@@ -4,6 +4,12 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Fixed (Windows): "Codex CLI not found" after an automatic update (root cause).** The installer (Inno Setup 6)
+  passed Windows' RedirectionGuard on to the app it restarted, and that blocks the folder links the Codex app
+  installs `codex.exe` behind, so the app could not see it until restarted by hand. The installer no longer
+  does that (it never runs as administrator, so nothing is lost), and the app notes in `diagnostics.log` if it is
+  ever started that way again. Fixed from the update *to* this version onwards (D-010).
+
 ## 0.11.13
 
 - **Provider errors are written to `diagnostics.log`.** Each new error message (for example the Codex "not found"

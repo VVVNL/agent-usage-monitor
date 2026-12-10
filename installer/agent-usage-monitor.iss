@@ -33,6 +33,12 @@ UninstallDisplayIcon={app}\app.ico
 ; Replace a running copy instead of failing on a locked file.
 CloseApplications=force
 RestartApplications=no
+; Inno Setup 6 enables Windows' RedirectionGuard by default and passes it on to the programs it starts
+; (fixed in Inno Setup 7), including the app relaunched after an update. That app then cannot follow
+; junctions made by a normal user, e.g. the ones the Codex app installs codex.exe behind, and shows
+; "Codex CLI not found" until restarted by hand. This setup never runs elevated (PrivilegesRequired=lowest),
+; so the guard protects no privilege boundary here. See docs/DECISIONS.md D-010.
+RedirectionGuard=no
 
 [Tasks]
 Name: "autostart"; Description: "Start Agent Usage Monitor when I sign in to Windows"; Flags: unchecked
