@@ -566,6 +566,8 @@ struct App {
     install_win: Option<UpdateInstallWindow>,
     /// Downloading, checking or handing over to the installer (Windows) or the swap helper (macOS).
     installing: bool,
+    /// The last error logged per provider, so each new message is written to `diagnostics.log` once.
+    logged_errors: HashMap<ProviderId, String>,
     /// The version being installed, fixed when the download starts: the helper must expect exactly the
     /// file that was verified, whatever a later update check says.
     install_version: Option<String>,
@@ -604,6 +606,9 @@ impl App {
     }
 
     fn on_state_changed(&mut self) {
+        for line in diagnostics::new_error_lines(&self.states(), &mut self.logged_errors) {
+            diag(&line);
+        }
         self.persist_cache();
         self.send_notifications();
         self.render();
@@ -1949,6 +1954,7 @@ fn run_inner() -> Result<(), String> {
         can_self_install,
         install_win: None,
         installing: false,
+        logged_errors: HashMap::new(),
         install_version: None,
         install_cancelled: false,
         quit_timer: Timer::default(),

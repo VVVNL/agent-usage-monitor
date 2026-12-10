@@ -52,3 +52,6 @@ Short log of significant decisions with the reason. Newest last. Roadmap: [ROADM
   entries: 28, LOCALAPPDATA` correct, so the lookup inputs were fine and the retry did not help in that process:
   either the lookup returned no file or the file was found but could not be started. The message now names the path
   tried and whether the file exists. Cause still open.
+  **Update 2026-12-10:** the error text is now also logged once per new message (`diagnostics.log`), because a
+  manual restart clears the error from the app and the cause could not be read afterwards. The 0.11.12 update
+  relaunch was seen failing again; the text was not captured.

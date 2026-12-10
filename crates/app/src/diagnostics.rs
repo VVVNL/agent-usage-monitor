@@ -7,6 +7,30 @@
 //! report is built here, as pure text; it only goes to the clipboard when the user asks, and is
 //! never sent anywhere.
 
+/// Log lines for provider errors that are new since the last call (`seen` remembers the last one
+/// logged per provider and forgets it when the provider recovers), so a message that only shows up
+/// after an update restart is still in `diagnostics.log` once someone restarts the app by hand.
+pub fn new_error_lines(
+    states: &[aum_core::ProviderState],
+    seen: &mut std::collections::HashMap<aum_core::ProviderId, String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for st in states {
+        match &st.status {
+            aum_core::ConnectionStatus::Error(msg) => {
+                if seen.get(&st.provider) != Some(msg) {
+                    seen.insert(st.provider, msg.clone());
+                    out.push(format!("{} error: {msg}", st.provider.display_name()));
+                }
+            }
+            _ => {
+                seen.remove(&st.provider);
+            }
+        }
+    }
+    out
+}
+
 /// Reports longer than this are cut (a pasted wall of text helps nobody).
 const MAX_REPORT_BYTES: usize = 8 * 1024;
 const MAX_LINE_CHARS: usize = 240;
@@ -406,5 +430,24 @@ mod tests {
         let r = build_report(&i);
         assert!(r.contains("version: could not be run"), "{r}");
         assert!(r.contains("Recent log") && r.contains("(empty)"));
+    }
+
+    #[test]
+    fn a_provider_error_is_logged_once_per_new_message_and_again_after_it_clears() {
+        use aum_core::{ConnectionStatus, ProviderId, ProviderState};
+        use std::collections::HashMap;
+        let mut st = ProviderState::new(ProviderId::Codex);
+        let mut seen: HashMap<ProviderId, String> = HashMap::new();
+        st.status = ConnectionStatus::Error("CLI error: Codex CLI not found (tried codex)".into());
+        let first = new_error_lines(std::slice::from_ref(&st), &mut seen);
+        assert_eq!(
+            first,
+            vec!["Codex CLI error: CLI error: Codex CLI not found (tried codex)"]
+        );
+        assert!(new_error_lines(std::slice::from_ref(&st), &mut seen).is_empty()); // same again
+        st.status = ConnectionStatus::Connected;
+        assert!(new_error_lines(std::slice::from_ref(&st), &mut seen).is_empty()); // cleared
+        st.status = ConnectionStatus::Error("CLI error: Codex CLI not found (tried codex)".into());
+        assert_eq!(new_error_lines(&[st], &mut seen).len(), 1); // back again: worth a line
     }
 }

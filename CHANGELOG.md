@@ -4,6 +4,10 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Provider errors are written to `diagnostics.log`.** Each new error message (for example the Codex "not found"
+  text with the path it tried) is logged once, so it is still there after the app is restarted by hand. Needed
+  to find why Codex is sometimes not found right after an automatic update (D-009).
+
 ## 0.11.12
 
 - **The widget shows Codex's free limit resets.** When the account holds "rate limit reset" credits, a green line

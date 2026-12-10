@@ -108,4 +108,4 @@ Run the new installer over the old one (your settings are kept). Portable: repla
 | `settings.json` | your preferences and the widget position |
 | `cache.json` | last known limits, shown (marked stale) right after a restart |
 | `notified.json` | alerts already shown, so a restart never repeats them |
-| `diagnostics.log` | our own status lines (alert titles, failures); never credentials or conversation text |
+| `diagnostics.log` | our own status lines (alert titles, failures, and each new provider error message such as "Codex CLI not found (… tried <path>)"); never credentials or conversation text |
