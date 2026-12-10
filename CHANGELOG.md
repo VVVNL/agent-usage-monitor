@@ -4,6 +4,13 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Docs and website brought up to date with 0.11.13.** The website's widget picture now shows the pace estimate
+  on the bars and Codex's free resets, mentions the resizable widget, the tray icon's weekly strip and installing
+  updates from the app, and no longer says Codex is untried on Windows. README, roadmap and install, privacy,
+  troubleshooting, architecture and release docs: released items marked as such, verification status updated
+  (Windows self-update has run for real), stored files listed in full, duplicate "Updating" section removed,
+  and the Linux `aum` tool correctly described as having no update check.
+
 ## 0.11.13
 
 - **Provider errors are written to `diagnostics.log`.** Each new error message (for example the Codex "not found"

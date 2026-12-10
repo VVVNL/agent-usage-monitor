@@ -20,7 +20,9 @@ Agent Usage Monitor is local-first and read-only.
 
 **What it reads.** The limit lines of `/usage` and, from `auth status`, only `loggedIn`,
 `authMethod`, `subscriptionType` and `loginExpiresAt`. From Codex: the account type and plan, and the
-rate-limit windows (percent used, window length, reset time). Codex's response also contains your email
+rate-limit windows (percent used, window length, reset time) and, when present, the free "rate limit reset"
+credits (only each credit's status and expiry time, to show how many are available and when the next one
+expires). Codex's response also contains your email
 address; it is never read into the program. Your email, organisation and paths are present in
 that output but are deliberately not read into the program, so they can never be stored or logged.
 
@@ -37,13 +39,19 @@ short states only.
   the talking, exactly as when you run `/usage` yourself.
 - It does not modify any Claude Code file or setting.
 - It does not read conversations, transcripts or project files.
-- It has no telemetry, analytics or crash reporting, and never downloads or installs anything.
+- It has no telemetry, analytics or crash reporting, and never downloads or installs anything unless you
+  confirm an update (see [Installing an update](#installing-an-update-setup-installed-windows-copies-and-macos-apps)).
 - `--no-session-persistence` stops each refresh from writing a transcript file into `~/.claude`.
 - Running `/usage` makes no model call (zero tokens, zero cost), so refreshing does not use quota.
 
-**What it stores** (all under `%APPDATA%\AgentUsageMonitor\config`): preferences, the last known
-limit percentages and reset times, the list of alerts already shown, and a small diagnostics log of its
-own status messages. No credentials, no account identifiers.
+**What it stores** (all under `%APPDATA%\AgentUsageMonitor\config`; on macOS
+`~/Library/Application Support/AgentUsageMonitor`): preferences, the last known limit percentages
+and reset times (with Codex's reset-credit count and next expiry), the list of alerts already shown, the update check's last result (`update.json`, after the
+first check), and a small diagnostics log of its own status messages. Since 0.11.13 that log also keeps
+each new provider error message, which for "CLI not found" includes the path that was tried and so may
+contain your user name. The log stays on your computer and starts afresh once it passes 64 KB; Copy
+diagnostics replaces your home folder and user name in the lines it copies. No credentials, no
+account identifiers. Full list: [INSTALL.md](INSTALL.md#where-things-are-stored).
 
 **Startup entry.** If you enable *Launch at login* it writes one per-user entry: on Windows the value
 `HKCU\...\Run\AgentUsageMonitor`, on macOS the file
@@ -68,7 +76,9 @@ available) saved as `diagnostics-report.txt` in the settings folder.
   how many WSL distributions are named, whether custom CLI paths are set, the update-check result, and the
   last 15 lines of the app's own `diagnostics.log`.
 - **Never included:** usage numbers, conversations, accounts or e-mail addresses, project names, session
-  names, file paths to your files, the names of your WSL distributions, or the value of any custom path.
+  names, the names of your WSL distributions, or the value of any custom path. File paths only appear where a
+  log line quotes one (for example the path tried in "CLI not found"), with your home folder and user name
+  replaced; a path outside your profile folder, such as `C:\Program Files\…`, is kept as it is.
 - **Scrubbed anyway:** your home folder becomes `~`, user names inside profile paths become `<user>`,
   e-mail-like text becomes `<email>`, control characters are removed, each line is capped and the whole
   report is cut at 8 KB. Read it before you paste it.

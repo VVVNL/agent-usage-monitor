@@ -1,6 +1,7 @@
 # Codex `app-server` fixtures
 
-**Schema-derived, not captured from a running Codex.** They follow the published JSON schema in
+**Schema-derived, not captured from a running Codex**, except `rate_limits_reset_credits.json` (see the last
+row). They follow the published JSON schema in
 `openai/codex` (`codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json` and
 `GetAccountResponse.json`) and an example response reported for Codex 0.133.0 in a public issue
 (`rateLimits.primary` 300 minutes, `secondary` 10080 minutes). Values and reset times are invented.
