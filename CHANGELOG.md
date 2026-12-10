@@ -4,6 +4,8 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.13
+
 - **Provider errors are written to `diagnostics.log`.** Each new error message (for example the Codex "not found"
   text with the path it tried) is logged once, so it is still there after the app is restarted by hand. Needed
   to find why Codex is sometimes not found right after an automatic update (D-009).
