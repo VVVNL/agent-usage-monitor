@@ -56,3 +56,19 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   **Update 2026-12-10:** the error text is now also logged once per new message (`diagnostics.log`), because a
   manual restart clears the error from the app and the cause could not be read afterwards. The 0.11.12 update
   relaunch was seen failing again; the text was not captured.
+- **D-010 The installer does not pass Windows' RedirectionGuard to the app it relaunches (2026-12-10).** Root cause
+  of D-009. Inno Setup 6 enables RedirectionGuard on its own process by default and, against its documentation,
+  child processes inherit it ([fixed in Inno Setup 7](https://jrsoftware.org/files/is7-whatsnew.htm)). The app
+  relaunched after a self-update therefore could not follow junctions made by a normal user. The Codex desktop app
+  installs `codex.exe` behind two of them (`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` ->
+  `~\.codex\packages\standalone\current` -> `releases\<version>`), so the file looked absent ("tried codex
+  (file exists: no)" in `diagnostics.log`) until the app was started from Explorer. Verified on the owner's
+  machine: the relaunched process had `EnforceRedirectionTrust` set, Explorer and a manual start did not; a
+  process that turns the guard on cannot see `codex.exe`, and its child inherits the guard. Chosen:
+  `RedirectionGuard=no` in the installer. It never runs elevated (`PrivilegesRequired=lowest`), so the guard
+  protects no privilege boundary here. The app also logs at start when it runs under the guard. Alternatives:
+  move to Inno Setup 7 (a major version change to the release build for one fix), relaunch through Explorer
+  (an extra hop and a different parent on every update), or read the junction targets in the app (would not
+  help `codex` itself, which inherits the guard and uses its own junctions). Takes effect from the first update
+  *to* the release that carries it, because the new version's installer does the relaunch. D-009's per-poll
+  lookup stays: it is cheap and covers a CLI installed while the app runs.

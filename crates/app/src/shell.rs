@@ -1757,6 +1757,11 @@ fn run_inner() -> Result<(), String> {
     };
 
     let paths = Paths::system().map_err(|e| e.to_string())?;
+    if aum_platform::redirection_guard_enforced() {
+        // Started by an installer that passed its RedirectionGuard on (D-010): junction paths such
+        // as the Codex app's install folder will not resolve until the app is started normally.
+        diag("started with RedirectionGuard enforced: CLIs behind junctions may not be found");
+    }
     // An installer left over from an update that already ran (or was abandoned) is not needed any more.
     // macOS: an update that could not unmount its disk image leaves it mounted inside `updates/`;
     // let it go first, or the folder cannot be deleted.

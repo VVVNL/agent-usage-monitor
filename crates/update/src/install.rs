@@ -847,4 +847,22 @@ mod tests {
         assert!(!a.iter().any(|x| x.to_lowercase().contains("authorization")));
         assert_eq!(a.last().unwrap(), "https://github.com/x");
     }
+
+    /// Inno Setup 6 turns on Windows' RedirectionGuard by default and, against its own docs, passes it
+    /// to the programs it starts, including the app it relaunches after an update. That app then
+    /// cannot follow junctions a normal user made, such as the two the Codex app installs `codex.exe`
+    /// behind (`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` -> `~/.codex/packages/standalone/current`),
+    /// and reports "Codex CLI not found" until restarted by hand (seen 2026-12-10; D-010).
+    #[test]
+    fn the_installer_does_not_pass_redirection_guard_to_the_app_it_starts() {
+        let iss = include_str!("../../../installer/agent-usage-monitor.iss");
+        let setting = iss
+            .lines()
+            .map(str::trim)
+            .find(|l| l.to_ascii_lowercase().starts_with("redirectionguard="));
+        assert_eq!(
+            setting.map(str::to_ascii_lowercase).as_deref(),
+            Some("redirectionguard=no")
+        );
+    }
 }
