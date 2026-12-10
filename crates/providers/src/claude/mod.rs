@@ -153,6 +153,7 @@ impl Provider for ClaudeProvider {
             plan: auth.subscription_type,
             fetched_at: now,
             unrecognized: parsed.unrecognized,
+            reset_credits: None,
         })
     }
 }

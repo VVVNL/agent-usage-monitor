@@ -18,3 +18,5 @@ re-run `cargo test -p aum-providers` to confirm the parser still agrees.
 | account_chatgpt.json | `account.type` = `chatgpt` with `planType` |
 | account_apikey.json | `account.type` = `apiKey` |
 | account_signed_out.json | `account` null, `requiresOpenaiAuth` true |
+
+| rate_limits_reset_credits.json | Shape captured 2026-12-10 from a real prolite account (ids replaced by examples, one extra `used` credit added by hand): `rateLimitResetCredits` with `availableCount` and a `credits` list (`status`, `grantedAt`, `expiresAt`, `title`) |

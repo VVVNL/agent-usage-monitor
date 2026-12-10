@@ -200,6 +200,7 @@ impl CodexProvider {
             plan: parsed.plan.or(account_plan),
             fetched_at: now,
             unrecognized: parsed.unrecognized,
+            reset_credits: parsed.reset_credits,
         })
     }
 }

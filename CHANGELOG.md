@@ -4,6 +4,12 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **The widget shows Codex's free limit resets.** When the account holds "rate limit reset" credits, a green line
+  under the Codex section says how many and when the nearest one expires (`2 free resets · next expires in 2d 3h`).
+  It is read from the answer Codex already gives for the limits (no extra request) and hidden when there are none
+  or the only one has expired. Used credits are not counted. Menu, tooltip and compact mode are unchanged, and
+  there is no alert before a credit expires yet.
+
 ## 0.11.11
 
 - **Fixed (Windows): "Show widget" was switched off by an update.** The installer closes the app's windows while it

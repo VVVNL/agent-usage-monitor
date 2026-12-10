@@ -236,6 +236,7 @@ mod tests {
             plan: None,
             fetched_at: Utc::now(),
             unrecognized: vec![],
+            reset_credits: None,
         }
     }
 

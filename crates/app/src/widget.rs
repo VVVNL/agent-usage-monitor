@@ -42,6 +42,8 @@ pub struct WidgetSection {
     /// "Updated 3 min ago" or "Stale: updated 40 min ago".
     pub updated: String,
     pub stale: bool,
+    /// "2 free resets · next expires in 2d 3h" (Codex limit-reset credits), or empty when none.
+    pub reset_credits: String,
     /// One line for compact mode: "Claude Code  35% · 34%".
     pub compact: String,
     /// Session activity chips ("2 working", "finished 4 min ago"); empty when there is nothing to say.
@@ -106,12 +108,36 @@ fn forecast_view(f: Option<Forecast>, used: u8) -> (String, Level, Option<u8>) {
     }
 }
 
+/// The credits line. A credit whose expiry has passed is not offered any more, so a snapshot that is
+/// a little old does not advertise one that is gone.
+fn reset_credits_line(c: Option<&aum_core::ResetCredits>, now: DateTime<Utc>) -> Option<String> {
+    let c = c?;
+    let left = match c.next_expiry {
+        Some(t) => Some(t.signed_duration_since(now).to_std().ok()?),
+        None => None,
+    };
+    if c.available == 0 {
+        return None;
+    }
+    let noun = if c.available == 1 { "reset" } else { "resets" };
+    Some(match (left, c.available) {
+        (Some(d), 1) => format!("1 free {noun} · expires in {}", format_countdown(d)),
+        (Some(d), n) => format!("{n} free {noun} · next expires in {}", format_countdown(d)),
+        (None, n) => format!("{n} free {noun}"),
+    })
+}
+
 fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> WidgetSection {
     let stale = st.is_stale(now, interval);
     // A projection from old numbers would mislead (the percentage no longer matches the clock).
     let can_forecast = !stale && st.status == ConnectionStatus::Connected;
     let mut bars = Vec::new();
     let mut compact_values = Vec::new();
+    let reset_credits = st
+        .snapshot
+        .as_ref()
+        .and_then(|s| reset_credits_line(s.reset_credits.as_ref(), now))
+        .unwrap_or_default();
 
     if let Some(snap) = &st.snapshot {
         for w in &snap.windows {
@@ -170,6 +196,7 @@ fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> Widget
         bars,
         updated,
         stale,
+        reset_credits,
         compact,
         chips: Vec::new(),
         activity_level: ActivityLevel::None,
@@ -210,6 +237,7 @@ mod tests {
                 plan: None,
                 fetched_at: now() - CD::minutes(age_min),
                 unrecognized: vec![],
+                reset_credits: None,
             }),
             last_attempt_at: None,
             consecutive_failures: 0,
@@ -566,5 +594,48 @@ mod tests {
     fn a_close_during_an_update_is_not_the_user_hiding_the_widget() {
         assert!(close_request_is_a_user_choice(false));
         assert!(!close_request_is_a_user_choice(true));
+    }
+
+    fn with_credits(mut st: ProviderState, available: u32, in_hours: Option<i64>) -> ProviderState {
+        st.snapshot.as_mut().unwrap().reset_credits = Some(aum_core::ResetCredits {
+            available,
+            next_expiry: in_hours.map(|h| now() + CD::hours(h)),
+        });
+        st
+    }
+
+    #[test]
+    fn reset_credits_show_a_line_with_the_count_and_the_nearest_expiry() {
+        let st = with_credits(state(vec![], ConnectionStatus::Connected, 1), 2, Some(51));
+        let s = &build(&[st], now(), Duration::from_secs(300)).sections[0];
+        assert_eq!(s.reset_credits, "2 free resets · next expires in 2d 3h");
+    }
+
+    #[test]
+    fn one_credit_is_singular_and_a_missing_expiry_is_left_out() {
+        let one = with_credits(state(vec![], ConnectionStatus::Connected, 1), 1, Some(5));
+        assert_eq!(
+            build(&[one], now(), Duration::from_secs(300)).sections[0].reset_credits,
+            "1 free reset · expires in 5h 00m"
+        );
+        let none = with_credits(state(vec![], ConnectionStatus::Connected, 1), 3, None);
+        assert_eq!(
+            build(&[none], now(), Duration::from_secs(300)).sections[0].reset_credits,
+            "3 free resets"
+        );
+    }
+
+    #[test]
+    fn no_line_without_credits_or_when_the_only_credit_has_expired() {
+        let plain = state(vec![], ConnectionStatus::Connected, 1);
+        assert_eq!(
+            build(&[plain], now(), Duration::from_secs(300)).sections[0].reset_credits,
+            ""
+        );
+        let expired = with_credits(state(vec![], ConnectionStatus::Connected, 1), 1, Some(-2));
+        assert_eq!(
+            build(&[expired], now(), Duration::from_secs(300)).sections[0].reset_credits,
+            ""
+        );
     }
 }

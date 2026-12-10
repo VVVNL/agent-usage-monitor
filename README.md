@@ -49,7 +49,7 @@ parses the text:
 JSON-RPC interface over stdin/stdout, and asks it three things: the handshake (`initialize`),
 who is signed in (`account/read`) and the limits (`account/rateLimits/read`). Windows are recognised
 by their length (300 minutes = session, 10080 = weekly), extra metered buckets are labelled
-separately, and a signed-out or API-key account is reported as such. The protocol is labelled
+separately, free "rate limit reset" credits (count and nearest expiry) are shown as a line in the widget, and a signed-out or API-key account is reported as such. The protocol is labelled
 experimental by its authors, so Codex updates may need adapter updates. Codex reads its own login;
 this app never opens `~/.codex/auth.json`.
 

@@ -436,6 +436,7 @@ fn to_section_data(m: &WidgetModel) -> Vec<SectionData> {
             problem: s.problem.as_str().into(),
             updated: s.updated.as_str().into(),
             stale: s.stale,
+            reset_credits: s.reset_credits.as_str().into(),
             compact: s.compact.as_str().into(),
             bars: ModelRc::new(VecModel::from(
                 s.bars

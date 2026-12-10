@@ -518,6 +518,7 @@ mod tests {
             plan: Some("team".into()),
             fetched_at: Utc::now(),
             unrecognized: vec![],
+            reset_credits: None,
         });
         save_cache(&p, &[st.clone()]).unwrap();
         let (loaded, o) = load_cache(&p);

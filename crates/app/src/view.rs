@@ -285,6 +285,7 @@ mod tests {
                 plan: None,
                 fetched_at: fetched,
                 unrecognized: vec![],
+                reset_credits: None,
             }),
             last_attempt_at: Some(fetched),
             consecutive_failures: 0,

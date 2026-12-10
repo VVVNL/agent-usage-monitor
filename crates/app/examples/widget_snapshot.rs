@@ -57,6 +57,7 @@ mod ui {
             problem: problem.into(),
             updated: updated.into(),
             stale,
+            reset_credits: "".into(),
             compact: compact.into(),
             bars: ModelRc::new(VecModel::from(bars)),
             chips: ModelRc::new(VecModel::from(Vec::<ChipData>::new())),

@@ -125,6 +125,15 @@ pub struct Capabilities {
     pub model_weekly_windows: bool,
 }
 
+/// Free "rate limit reset" credits an account holds (Codex reports them next to the limits).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetCredits {
+    /// Credits that can still be used.
+    pub available: u32,
+    /// When the soonest of them expires, if the provider said.
+    pub next_expiry: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderSnapshot {
     pub provider: ProviderId,
@@ -135,6 +144,9 @@ pub struct ProviderSnapshot {
     /// Lines the parser did not recognise. Non-empty means the provider's
     /// output format may have changed.
     pub unrecognized: Vec<String>,
+    /// Free limit-reset credits, when the provider reports any. Absent in caches written before 0.11.12.
+    #[serde(default)]
+    pub reset_credits: Option<ResetCredits>,
 }
 
 impl ProviderSnapshot {
@@ -410,6 +422,7 @@ mod tests {
             plan: None,
             fetched_at: t(12, 0),
             unrecognized: vec![],
+            reset_credits: None,
         });
         assert!(!st.is_stale(t(12, 9), iv));
         assert!(st.is_stale(t(12, 11), iv));
@@ -470,5 +483,12 @@ mod tests {
             "permission prompt"
         );
         assert_eq!(sanitize_label(&"x".repeat(100), 10).len(), 10);
+    }
+
+    #[test]
+    fn a_cached_snapshot_from_before_reset_credits_still_loads() {
+        let old = r#"{"provider":"Codex","windows":[],"plan":null,"fetched_at":"2026-12-01T10:00:00Z","unrecognized":[]}"#;
+        let s: ProviderSnapshot = serde_json::from_str(old).unwrap();
+        assert_eq!(s.reset_credits, None);
     }
 }

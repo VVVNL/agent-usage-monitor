@@ -47,6 +47,8 @@ export struct SectionData {
     problem: string,
     updated: string,
     stale: bool,
+    // Codex limit-reset credits ("2 free resets · next expires in 2d 3h"); empty = none.
+    reset-credits: string,
     compact: string,
     bars: [BarData],
     chips: [ChipData],
@@ -229,6 +231,7 @@ export component Widget inherits Window {
                         }
                         Text { text: c.text; color: c.level == 4 ? Pal.warn : Pal.text; font-size: 11px; font-weight: c.level == 4 ? 600 : 400; wrap: word-wrap; }
                     }
+                    if s.reset-credits != "": Text { text: s.reset-credits; color: Pal.ok; font-size: 10px; wrap: word-wrap; }
                     Text { text: s.updated; color: s.stale ? Pal.warn : Pal.subtext; font-size: 10px; }
                 }
             }

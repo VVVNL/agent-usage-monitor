@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use aum_core::{Provenance, ProviderError, UsageWindow, WindowKind};
+use aum_core::{Provenance, ProviderError, ResetCredits, UsageWindow, WindowKind};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
@@ -23,6 +23,46 @@ struct RateLimitsResponse {
     rate_limits: Snapshot,
     #[serde(default)]
     rate_limits_by_limit_id: Option<HashMap<String, Snapshot>>,
+    rate_limit_reset_credits: Option<ResetCreditsResponse>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResetCreditsResponse {
+    available_count: Option<u32>,
+    credits: Option<Vec<ResetCredit>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResetCredit {
+    status: Option<String>,
+    expires_at: Option<i64>,
+}
+
+/// Count the credits that can still be used. The list is trusted over the bare count (it says which
+/// ones are used or expired); the count alone is used when there is no list. Zero means `None`.
+fn reset_credits(r: Option<&ResetCreditsResponse>) -> Option<ResetCredits> {
+    let r = r?;
+    let (available, next_expiry) = match &r.credits {
+        Some(list) => {
+            let open: Vec<&ResetCredit> = list
+                .iter()
+                .filter(|c| c.status.as_deref() == Some("available"))
+                .collect();
+            let soonest = open
+                .iter()
+                .filter_map(|c| c.expires_at)
+                .min()
+                .and_then(|s| DateTime::from_timestamp(s, 0));
+            (open.len() as u32, soonest)
+        }
+        None => (r.available_count.unwrap_or(0), None),
+    };
+    (available > 0).then_some(ResetCredits {
+        available,
+        next_expiry,
+    })
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -47,6 +87,7 @@ struct Window {
 pub struct Parsed {
     pub windows: Vec<UsageWindow>,
     pub plan: Option<String>,
+    pub reset_credits: Option<ResetCredits>,
     /// Things we could not use (a window with no reset time, a duplicate window).
     pub unrecognized: Vec<String>,
 }
@@ -155,6 +196,7 @@ pub fn parse_rate_limits(result: &serde_json::Value) -> Result<Parsed, ProviderE
     Ok(Parsed {
         windows,
         plan: r.rate_limits.plan_type,
+        reset_credits: reset_credits(r.rate_limit_reset_credits.as_ref()),
         unrecognized,
     })
 }
@@ -331,5 +373,30 @@ mod tests {
         assert_eq!(parse_account(&other).unwrap(), Account::Other("gcp".into()));
         assert!(parse_account(&serde_json::json!({"account":{"email":"x"}})).is_err());
         assert!(parse_account(&serde_json::json!(5)).is_err());
+    }
+
+    #[test]
+    fn reset_credits_count_only_the_available_ones_and_find_the_nearest_expiry() {
+        let p = parse_rate_limits(&fixture("rate_limits_reset_credits.json")).unwrap();
+        let c = p.reset_credits.expect("credits are reported");
+        assert_eq!(c.available, 2); // the used one is not counted
+        assert_eq!(c.next_expiry.map(|t| t.timestamp()), Some(1_797_114_765));
+    }
+
+    #[test]
+    fn no_reset_credits_object_means_none_and_zero_available_means_none() {
+        let p = parse_rate_limits(&fixture("rate_limits_normal.json")).unwrap();
+        assert_eq!(p.reset_credits, None);
+        let mut v = fixture("rate_limits_reset_credits.json");
+        v["rateLimitResetCredits"] = serde_json::json!({"availableCount": 0, "credits": []});
+        assert_eq!(parse_rate_limits(&v).unwrap().reset_credits, None);
+    }
+
+    #[test]
+    fn the_count_alone_is_used_when_the_list_is_missing() {
+        let mut v = fixture("rate_limits_reset_credits.json");
+        v["rateLimitResetCredits"] = serde_json::json!({"availableCount": 3});
+        let c = parse_rate_limits(&v).unwrap().reset_credits.unwrap();
+        assert_eq!((c.available, c.next_expiry), (3, None));
     }
 }
