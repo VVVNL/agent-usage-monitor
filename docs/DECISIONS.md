@@ -72,3 +72,9 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   help `codex` itself, which inherits the guard and uses its own junctions). Takes effect from the first update
   *to* the release that carries it, because the new version's installer does the relaunch. D-009's per-poll
   lookup stays: it is cheap and covers a CLI installed while the app runs.
+- **D-011 The pace estimate shares the reset-time line, worded with an arrow (2026-12-15).** Owner asked to merge
+  the "~% by reset" line into "resets in …" and to replace the words with a symbol; mock-ups of four wordings
+  (arrow, approx sign, trend arrow, short word) were shown and the arrow was chosen: `→ ~84%`, `→ full in ~1h 44m`.
+  It is one character in Windows' and macOS's default fonts and the red colour already carries "bad". The merge
+  needs about 195 px for the longest text, so below a bar width of 200 px (widget about 224 px) the estimate stays
+  on its own line. Two texts in one row, because Slint text cannot change colour mid-string.

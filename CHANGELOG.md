@@ -4,6 +4,12 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **The pace estimate is on the same line as the reset time.** `resets in 4h 04m · → ~84%` or
+  `resets in 4h 04m · → full in ~1h 44m` (red), instead of a second line saying "by reset". Saves a row per bar
+  at the default width. On a narrow widget (under about 224 px) the estimate keeps its own line below. Screen
+  readers get the words ("Expected about 84% by the reset", "Runs out in about 1h 44m"). Checked on real renders
+  of the Windows build in the dark and light themes at 250 px; not yet seen live.
+
 ## 0.11.14
 
 - **Fixed (Windows): "Codex CLI not found" after an automatic update (root cause).** The installer (Inno Setup 6)

@@ -22,10 +22,13 @@ pub struct BarRow {
     pub level: Level,
     /// "resets in 4h 04m" or "reset passed, refreshing".
     pub detail: String,
-    /// The pace estimate ("Runs out in ~1h 44m"), or empty when none applies: too early
+    /// The pace estimate ("→ ~84%" or "→ full in ~1h 44m"), shown after the reset time on the same
+    /// line; empty when none applies: too early
     /// in the window, the value is stale or in error, the limit is reached, or the window's length is
     /// unknown. See `aum_core::forecast`.
     pub forecast: String,
+    /// The same estimate in words for screen readers ("Expected about 84% by the reset").
+    pub forecast_spoken: String,
     pub forecast_level: Level,
     /// Where the estimate says the bar will end at the reset (0..=100, never below `percent`; 100
     /// when the limit would be reached first). The widget draws a faded extension from the fill to
@@ -88,15 +91,17 @@ pub fn build_with_activity(
 
 /// The estimate as short words, a colour and the end of the faded bar extension. Red only when the
 /// limit would be reached before the reset; amber when the projection ends close to the limit.
-fn forecast_view(f: Option<Forecast>, used: u8) -> (String, Level, Option<u8>) {
+fn forecast_view(f: Option<Forecast>, used: u8) -> (String, String, Level, Option<u8>) {
     match f {
         Some(Forecast::RunsOut { in_ }) => (
-            format!("Runs out in ~{}", format_countdown(in_)),
+            format!("→ full in ~{}", format_countdown(in_)),
+            format!("Runs out in about {}", format_countdown(in_)),
             Level::Critical,
             Some(100),
         ),
         Some(Forecast::OnTrack { projected_percent }) => (
-            format!("~{projected_percent}% by reset"),
+            format!("→ ~{projected_percent}%"),
+            format!("Expected about {projected_percent}% by the reset"),
             if projected_percent >= 85 {
                 Level::Warn
             } else {
@@ -104,7 +109,7 @@ fn forecast_view(f: Option<Forecast>, used: u8) -> (String, Level, Option<u8>) {
             },
             Some(projected_percent.max(used).min(100)),
         ),
-        Some(Forecast::TooEarly) | None => (String::new(), Level::Unknown, None),
+        Some(Forecast::TooEarly) | None => (String::new(), String::new(), Level::Unknown, None),
     }
 }
 
@@ -147,10 +152,10 @@ fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> Widget
                 Some(d) => format!("resets in {}", format_countdown(d)),
                 None => "reset passed, refreshing".to_owned(),
             };
-            let (forecast, forecast_level, projected_percent) = if can_forecast {
+            let (forecast, forecast_spoken, forecast_level, projected_percent) = if can_forecast {
                 forecast_view(forecast(w, now), w.used_percent)
             } else {
-                (String::new(), Level::Unknown, None)
+                (String::new(), String::new(), Level::Unknown, None)
             };
             bars.push(BarRow {
                 label: w.kind.label(),
@@ -158,6 +163,7 @@ fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> Widget
                 level: percent.map_or(Level::Unknown, level_for),
                 detail,
                 forecast,
+                forecast_spoken,
                 forecast_level,
                 projected_percent,
             });
@@ -395,7 +401,8 @@ mod tests {
             0,
         );
         let b = &build(&[st], now(), IV).sections[0].bars[0];
-        assert_eq!(b.forecast, "Runs out in ~1h 44m");
+        assert_eq!(b.forecast, "→ full in ~1h 44m");
+        assert_eq!(b.forecast_spoken, "Runs out in about 1h 44m");
         assert_eq!(b.forecast_level, Level::Critical);
     }
 
@@ -408,7 +415,8 @@ mod tests {
             0,
         );
         let b = &build(&[st], now(), IV).sections[0].bars[0];
-        assert_eq!(b.forecast, "~84% by reset");
+        assert_eq!(b.forecast, "→ ~84%");
+        assert_eq!(b.forecast_spoken, "Expected about 84% by the reset");
         assert_eq!(b.forecast_level, Level::Ok);
         // 40% used, same time left: about 99%, which is close enough to warn.
         let st = state(
@@ -417,7 +425,7 @@ mod tests {
             0,
         );
         let b = &build(&[st], now(), IV).sections[0].bars[0];
-        assert_eq!(b.forecast, "~99% by reset");
+        assert_eq!(b.forecast, "→ ~99%");
         assert_eq!(b.forecast_level, Level::Warn);
     }
 
