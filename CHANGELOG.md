@@ -4,6 +4,8 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.15
+
 - **The pace estimate is on the same line as the reset time.** `resets in 4h 04m · → ~84%` or
   `resets in 4h 04m · → full in ~1h 44m` (red), instead of a second line saying "by reset". Saves a row per bar
   at the default width. On a narrow widget (under about 224 px) the estimate keeps its own line below. Screen
