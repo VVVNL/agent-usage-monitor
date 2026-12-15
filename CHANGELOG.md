@@ -4,6 +4,11 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.16
+
+- **Docs only.** Records that the Windows installer fix from 0.11.14 (D-010) was confirmed on a real update: Codex
+  loaded straight after the automatic restart from 0.11.14 to 0.11.15. No change to the app.
+
 ## 0.11.15
 
 - **The pace estimate is on the same line as the reset time.** `resets in 4h 04m · → ~84%` or
