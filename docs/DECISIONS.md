@@ -71,7 +71,8 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   (an extra hop and a different parent on every update), or read the junction targets in the app (would not
   help `codex` itself, which inherits the guard and uses its own junctions). Takes effect from the first update
   *to* the release that carries it, because the new version's installer does the relaunch. D-009's per-poll
-  lookup stays: it is cheap and covers a CLI installed while the app runs.
+  lookup stays: it is cheap and covers a CLI installed while the app runs. **Confirmed 2026-12-15:** the owner
+  updated 0.11.14 -> 0.11.15 on Windows and Codex loaded straight after the automatic restart, with no manual restart.
 - **D-011 The pace estimate shares the reset-time line, worded with an arrow (2026-12-15).** Owner asked to merge
   the "~% by reset" line into "resets in …" and to replace the words with a symbol; mock-ups of four wordings
   (arrow, approx sign, trend arrow, short word) were shown and the arrow was chosen: `→ ~84%`, `→ full in ~1h 44m`.
