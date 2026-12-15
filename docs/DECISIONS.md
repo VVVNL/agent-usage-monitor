@@ -19,10 +19,10 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   inherited, which goes stale (login launch, installer relaunch). Reading the registry gives what a new
   program would get; a settings path still wins. Alternative: asking users to set a path (poor experience).
 - **D-006 The widget is resizable in width only, stored in logical pixels (2026-12, option A).** A grip at the
-  bottom-right corner changes the width (160-500 px); the height follows the content, and text does not scale.
+  bottom-right corner changes the width (160-500 px; minimum raised to 224 px by D-012); the height follows the content, and text does not scale.
   Stored as logical pixels so the widget keeps its apparent size across monitors with different scaling (the
   toolkit converts per monitor); one shared width, not one per display. Compact mode is fixed. Alternatives:
-  size presets that scale text (a layout-wide scale factor; add only if people ask for larger text), or both. The 160 px minimum is the narrowest width where the header buttons and the logged-out and error
+  size presets that scale text (a layout-wide scale factor; add only if people ask for larger text), or both. The original 160 px minimum was the narrowest width where the header buttons and the logged-out and error
   text still fit (checked in snapshots); at 140 px the close button is clipped.
 - **D-007 macOS updates itself with a helper script and a separately signed checksum list (2026-12).** Same
   trust as Windows (Ed25519 over the release's checksum list, then the file's SHA-256), but the macOS list is a
@@ -77,5 +77,11 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   the "~% by reset" line into "resets in …" and to replace the words with a symbol; mock-ups of four wordings
   (arrow, approx sign, trend arrow, short word) were shown and the arrow was chosen: `→ ~84%`, `→ full in ~1h 44m`.
   It is one character in Windows' and macOS's default fonts and the red colour already carries "bad". The merge
-  needs about 195 px for the longest text, so below a bar width of 200 px (widget about 224 px) the estimate stays
-  on its own line. Two texts in one row, because Slint text cannot change colour mid-string.
+  needs about 195 px for the longest text. At first the estimate dropped to its own line below a bar width of
+  200 px (widget about 224 px); D-012 removed that. Two texts in one row, because Slint text cannot change colour mid-string.
+- **D-012 The pace estimate is always on the reset-time line; the minimum widget width is 224 px (2026-12-15).**
+  Owner asked for the estimate to be always on the same line as "resets in …". The longest text needs about
+  195 px, and the bar is 24 px narrower than the widget, so the widget cannot go below 224 px. Chosen: raise
+  `WIDGET_MIN_WIDTH` from 160 to 224 (saved narrower widths are clamped up on load, no migration). Alternatives:
+  keep 160 px and shorten or clip the text on narrow widgets (hides the estimate or the reset time, the two things
+  the line is for), or let the line wrap (breaks "always one line"). Cost: the narrowest widget is 64 px wider.

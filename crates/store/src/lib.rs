@@ -139,7 +139,7 @@ impl ActivitySettings {
 
 /// Normal-mode widget width in logical pixels: default, and the range the user can drag within.
 pub const WIDGET_DEFAULT_WIDTH: u32 = 250;
-pub const WIDGET_MIN_WIDTH: u32 = 160;
+pub const WIDGET_MIN_WIDTH: u32 = 224;
 pub const WIDGET_MAX_WIDTH: u32 = 500;
 
 /// Turn a width from the resize grip into a stored width. Not-a-number gives the default.
@@ -406,8 +406,8 @@ mod tests {
         };
         assert_eq!(s(10).widget_width(), WIDGET_MIN_WIDTH);
         assert_eq!(
-            WIDGET_MIN_WIDTH, 160,
-            "narrower clips the header buttons (see D-006)"
+            WIDGET_MIN_WIDTH, 224,
+            "narrower cannot keep the pace estimate on the reset-time line (see D-012)"
         );
         assert_eq!(s(10_000).widget_width(), WIDGET_MAX_WIDTH);
         assert_eq!(s(320).widget_width(), 320);

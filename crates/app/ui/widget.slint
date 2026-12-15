@@ -146,18 +146,13 @@ component Bar inherits VerticalLayout {
             background: Pal.level-color(d.level);
         }
     }
-    // The reset time and the pace estimate share one line when the widget is wide enough for both;
-    // narrower (the bar is about 24 px less wide than the widget), the estimate goes on its own line.
-    if root.width >= 200px || d.forecast == "": HorizontalLayout {
+    // The reset time and the pace estimate always share one line. The widget's minimum width (224 px,
+    // WIDGET_MIN_WIDTH) leaves the bar 200 px, enough for the longest text (about 195 px).
+    HorizontalLayout {
         spacing: 4px;
         alignment: start;
         Text { text: d.detail; color: Pal.subtext; font-size: 10px; }
         if d.forecast != "": Text { text: "· " + d.forecast; color: d.forecast-level == 2 ? Pal.crit : d.forecast-level == 1 ? Pal.warn : Pal.subtext; font-size: 10px; }
-    }
-    if root.width < 200px && d.forecast != "": VerticalLayout {
-        spacing: 3px;
-        Text { text: d.detail; color: Pal.subtext; font-size: 10px; }
-        Text { text: d.forecast; color: d.forecast-level == 2 ? Pal.crit : d.forecast-level == 1 ? Pal.warn : Pal.subtext; font-size: 10px; }
     }
 }
 

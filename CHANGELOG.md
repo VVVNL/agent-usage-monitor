@@ -4,6 +4,10 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **The pace estimate is always on the reset-time line.** It no longer drops to its own line on a narrow widget.
+  To make room, the narrowest the widget can be is now 224 px (was 160 px); a saved narrower width is raised
+  to 224 px (D-012).
+
 ## 0.11.16
 
 - **Docs only.** Records that the Windows installer fix from 0.11.14 (D-010) was confirmed on a real update: Codex
