@@ -4,6 +4,8 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.18
+
 - **Two columns on a wide widget.** From 448 px wide, Claude Code and Codex CLI sit side by side in one row;
   narrower, they stack as before. The header buttons move to the right-hand column. Compact mode is unchanged.
 - **The narrowest widget is 180 px again (was 224 px in 0.11.17), and the reset time and pace estimate still share
