@@ -451,7 +451,9 @@ fn to_section_data(m: &WidgetModel) -> Vec<SectionData> {
                             icon::Level::Unknown => 3,
                         },
                         detail: b.detail.as_str().into(),
+                        detail_short: b.detail_short.as_str().into(),
                         forecast: b.forecast.as_str().into(),
+                        forecast_short: b.forecast_short.as_str().into(),
                         forecast_spoken: b.forecast_spoken.as_str().into(),
                         projected: b.projected_percent.map_or(-1, i32::from),
                         forecast_level: match b.forecast_level {
@@ -763,6 +765,8 @@ impl App {
             .set_resize_min(aum_store::WIDGET_MIN_WIDTH as f32);
         self.widget
             .set_resize_max(aum_store::WIDGET_MAX_WIDTH as f32);
+        self.widget
+            .set_columns_min(aum_store::WIDGET_TWO_COLUMN_MIN_WIDTH as f32);
         self.widget
             .set_normal_width(self.settings.widget_width() as f32);
         self.widget.set_on_top(self.settings.widget_always_on_top);

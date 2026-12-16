@@ -19,7 +19,7 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   inherited, which goes stale (login launch, installer relaunch). Reading the registry gives what a new
   program would get; a settings path still wins. Alternative: asking users to set a path (poor experience).
 - **D-006 The widget is resizable in width only, stored in logical pixels (2026-12, option A).** A grip at the
-  bottom-right corner changes the width (160-500 px; minimum raised to 224 px by D-012); the height follows the content, and text does not scale.
+  bottom-right corner changes the width (180-500 px; the minimum was 160 px until D-012); the height follows the content, and text does not scale.
   Stored as logical pixels so the widget keeps its apparent size across monitors with different scaling (the
   toolkit converts per monitor); one shared width, not one per display. Compact mode is fixed. Alternatives:
   size presets that scale text (a layout-wide scale factor; add only if people ask for larger text), or both. The original 160 px minimum was the narrowest width where the header buttons and the logged-out and error
@@ -79,9 +79,19 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   It is one character in Windows' and macOS's default fonts and the red colour already carries "bad". The merge
   needs about 195 px for the longest text. At first the estimate dropped to its own line below a bar width of
   200 px (widget about 224 px); D-012 removed that. Two texts in one row, because Slint text cannot change colour mid-string.
-- **D-012 The pace estimate is always on the reset-time line; the minimum widget width is 224 px (2026-12-15).**
-  Owner asked for the estimate to be always on the same line as "resets in …". The longest text needs about
-  195 px, and the bar is 24 px narrower than the widget, so the widget cannot go below 224 px. Chosen: raise
-  `WIDGET_MIN_WIDTH` from 160 to 224 (saved narrower widths are clamped up on load, no migration). Alternatives:
-  keep 160 px and shorten or clip the text on narrow widgets (hides the estimate or the reset time, the two things
-  the line is for), or let the line wrap (breaks "always one line"). Cost: the narrowest widget is 64 px wider.
+- **D-012 Reset time and estimate always share one line; narrow wording; two columns from 448 px (2026-12-16).**
+  Owner wanted the estimate always on the reset-time line (0.11.17 raised the minimum width to 224 px to make
+  room), then asked for a 180 px minimum with the estimate still on that line, and for Claude Code and Codex CLI
+  to sit side by side on a wide widget. Chosen: (1) minimum width 180 px (`WIDGET_MIN_WIDTH`; saved widths are
+  clamped, no migration); (2) under a widget width of 224 px (bar under 200 px) the line uses short wording:
+  `4h 04m left · → full 1h 44m` instead of `resets in 4h 04m · → full in ~1h 44m` (`→ ~84%` and "reset passed,
+  refreshing" are unchanged); mock-up options were an icon (`↻ 4h 04m`), "left", and "resets 4h 04m": "left"
+  chosen because it needs no new glyph; (3) from 448 px (`WIDGET_TWO_COLUMN_MIN_WIDTH`) the providers are shown
+  in one row: 12 + 200 + 17 (8 + 1 px divider + 8) + 200 + 12 = 441 px for two bars wide enough for the full
+  wording, rounded up. Below 448 px they stack. Compact mode is always stacked. The header buttons move to the
+  last (right-hand) column so they stay in the top-right corner. The widget picks the wording from its own width,
+  not from the bar's: a bar reading its own width loops, because its text decides how wide it wants to be (the
+  Slint compiler rejects it). Alternatives for the 180 px line: clip the text (hides the estimate), wrap (breaks
+  "one line"), or keep 224 px (64 px wider than before, rejected by the owner). The 195 px for the longest full
+  line is from the Windows renders in D-011; the short wording and the width rules are covered by unit tests, but
+  a render at 180 px and in two columns has not been checked yet (see the changelog).

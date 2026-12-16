@@ -27,6 +27,11 @@ pub struct BarRow {
     /// in the window, the value is stale or in error, the limit is reached, or the window's length is
     /// unknown. See `aum_core::forecast`.
     pub forecast: String,
+    /// `detail` in its short wording for narrow widgets ("4h 04m left"); same as `detail` when
+    /// there is nothing to shorten.
+    pub detail_short: String,
+    /// `forecast` in its short wording for narrow widgets ("→ full 1h 44m").
+    pub forecast_short: String,
     /// The same estimate in words for screen readers ("Expected about 84% by the reset").
     pub forecast_spoken: String,
     pub forecast_level: Level,
@@ -91,25 +96,44 @@ pub fn build_with_activity(
 
 /// The estimate as short words, a colour and the end of the faded bar extension. Red only when the
 /// limit would be reached before the reset; amber when the projection ends close to the limit.
-fn forecast_view(f: Option<Forecast>, used: u8) -> (String, String, Level, Option<u8>) {
+struct ForecastView {
+    text: String,
+    short: String,
+    spoken: String,
+    level: Level,
+    projected: Option<u8>,
+}
+
+fn forecast_view(f: Option<Forecast>, used: u8) -> ForecastView {
     match f {
-        Some(Forecast::RunsOut { in_ }) => (
-            format!("→ full in ~{}", format_countdown(in_)),
-            format!("Runs out in about {}", format_countdown(in_)),
-            Level::Critical,
-            Some(100),
-        ),
-        Some(Forecast::OnTrack { projected_percent }) => (
-            format!("→ ~{projected_percent}%"),
-            format!("Expected about {projected_percent}% by the reset"),
-            if projected_percent >= 85 {
-                Level::Warn
-            } else {
-                Level::Ok
-            },
-            Some(projected_percent.max(used).min(100)),
-        ),
-        Some(Forecast::TooEarly) | None => (String::new(), String::new(), Level::Unknown, None),
+        Some(Forecast::RunsOut { in_ }) => ForecastView {
+            text: format!("→ full in ~{}", format_countdown(in_)),
+            short: format!("→ full {}", format_countdown(in_)),
+            spoken: format!("Runs out in about {}", format_countdown(in_)),
+            level: Level::Critical,
+            projected: Some(100),
+        },
+        Some(Forecast::OnTrack { projected_percent }) => {
+            let text = format!("→ ~{projected_percent}%");
+            ForecastView {
+                short: text.clone(),
+                text,
+                spoken: format!("Expected about {projected_percent}% by the reset"),
+                level: if projected_percent >= 85 {
+                    Level::Warn
+                } else {
+                    Level::Ok
+                },
+                projected: Some(projected_percent.max(used).min(100)),
+            }
+        }
+        Some(Forecast::TooEarly) | None => ForecastView {
+            text: String::new(),
+            short: String::new(),
+            spoken: String::new(),
+            level: Level::Unknown,
+            projected: None,
+        },
     }
 }
 
@@ -148,24 +172,32 @@ fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> Widget
         for w in &snap.windows {
             let expired = w.is_expired(now);
             let percent = (!expired).then_some(w.used_percent);
-            let detail = match w.time_to_reset(now) {
-                Some(d) => format!("resets in {}", format_countdown(d)),
-                None => "reset passed, refreshing".to_owned(),
+            let (detail, detail_short) = match w.time_to_reset(now) {
+                Some(d) => (
+                    format!("resets in {}", format_countdown(d)),
+                    format!("{} left", format_countdown(d)),
+                ),
+                None => {
+                    let passed = "reset passed, refreshing".to_owned();
+                    (passed.clone(), passed)
+                }
             };
-            let (forecast, forecast_spoken, forecast_level, projected_percent) = if can_forecast {
+            let fv = if can_forecast {
                 forecast_view(forecast(w, now), w.used_percent)
             } else {
-                (String::new(), String::new(), Level::Unknown, None)
+                forecast_view(None, 0)
             };
             bars.push(BarRow {
                 label: w.kind.label(),
                 percent,
                 level: percent.map_or(Level::Unknown, level_for),
                 detail,
-                forecast,
-                forecast_spoken,
-                forecast_level,
-                projected_percent,
+                detail_short,
+                forecast: fv.text,
+                forecast_short: fv.short,
+                forecast_spoken: fv.spoken,
+                forecast_level: fv.level,
+                projected_percent: fv.projected,
             });
             // Compact mode shows only the two headline limits.
             if matches!(w.kind, WindowKind::Session | WindowKind::Weekly) {
@@ -481,6 +513,49 @@ mod tests {
             build(&[offline], now(), IV).sections[0].bars[0].forecast,
             ""
         );
+    }
+
+    #[test]
+    fn narrow_wording_drops_resets_in_and_in_tilde() {
+        let st = state(
+            vec![
+                w(WindowKind::Session, 35, 244),
+                w(WindowKind::Weekly, 34, 6000),
+            ],
+            ConnectionStatus::Connected,
+            1,
+        );
+        let s = &build(&[st], now(), IV).sections[0];
+        assert_eq!(
+            s.bars[0].detail, "resets in 4h 04m",
+            "full wording unchanged"
+        );
+        assert_eq!(s.bars[0].detail_short, "4h 04m left");
+        assert_eq!(s.bars[0].forecast, "→ full in ~1h 44m");
+        assert_eq!(s.bars[0].forecast_short, "→ full 1h 44m");
+    }
+
+    #[test]
+    fn narrow_wording_keeps_an_on_track_estimate_and_a_passed_reset() {
+        let st = state(
+            vec![w(WindowKind::Weekly, 34, 6000)],
+            ConnectionStatus::Connected,
+            1,
+        );
+        let b = &build(&[st], now(), IV).sections[0].bars[0];
+        assert_eq!(
+            b.forecast_short, b.forecast,
+            "nothing to shorten in '→ ~84%'"
+        );
+        let st = state(
+            vec![w(WindowKind::Session, 35, 0)],
+            ConnectionStatus::Connected,
+            1,
+        );
+        let b = &build(&[st], now(), IV).sections[0].bars[0];
+        assert_eq!(b.detail, "reset passed, refreshing");
+        assert_eq!(b.detail_short, b.detail);
+        assert_eq!(b.forecast_short, "");
     }
 
     #[test]

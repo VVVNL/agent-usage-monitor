@@ -16,12 +16,22 @@ mod ui {
 
     slint::include_modules!();
 
+    /// "resets in 4h 04m" -> "4h 04m left" (the app's narrow wording).
+    fn short_detail(detail: &str) -> String {
+        match detail.strip_prefix("resets in ") {
+            Some(rest) => format!("{rest} left"),
+            None => detail.to_owned(),
+        }
+    }
+
     fn bar(label: &str, percent: i32, level: i32, detail: &str) -> BarData {
         BarData {
             label: label.into(),
             percent,
             level,
             detail: detail.into(),
+            detail_short: short_detail(detail).into(),
+            forecast_short: "".into(),
             forecast: "".into(),
             forecast_spoken: "".into(),
             forecast_level: 0,
@@ -39,6 +49,7 @@ mod ui {
         projected: i32,
     ) -> BarData {
         BarData {
+            forecast_short: forecast.replace("full in ~", "full ").into(),
             forecast: forecast.into(),
             forecast_spoken: forecast.into(),
             forecast_level,
@@ -138,6 +149,16 @@ mod ui {
             "Stale: updated 3h 55m ago",
             "Claude Code  35% · —",
         )];
+        let mut codex = section(
+            "",
+            false,
+            vec![bar("Weekly", 47, 0, "resets in 3d 5h")],
+            "Updated 1 min ago",
+            "Codex CLI  47%",
+        );
+        codex.title = "Codex CLI".into();
+        codex.reset_credits = "2 free resets · next expires in 2d 3h".into();
+        let both = vec![healthy[0].clone(), codex];
         let login = vec![section(
             "Not logged in — run `claude` to sign in",
             false,
@@ -164,6 +185,11 @@ mod ui {
             ("dark_narrow_180", true, false, busy.clone(), 180.0),
             ("dark_narrow_200", true, false, busy.clone(), 200.0),
             ("dark_wide_500", true, false, busy.clone(), 500.0),
+            ("dark_both_250", true, false, both.clone(), 250.0),
+            ("dark_both_180", true, false, both.clone(), 180.0),
+            ("dark_both_447", true, false, both.clone(), 447.0),
+            ("dark_both_448", true, false, both.clone(), 448.0),
+            ("light_both_500", false, false, both, 500.0),
             ("dark_compact_ignores_width", true, true, busy, 500.0),
         ];
         let steps = Rc::new(RefCell::new(steps.into_iter()));

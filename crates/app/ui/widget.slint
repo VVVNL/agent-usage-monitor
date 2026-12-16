@@ -29,6 +29,9 @@ export struct BarData {
     // 0 ok, 1 warn, 2 critical, 3 unknown
     level: int,
     detail: string,
+    // Short wording of detail and forecast, used when the bar is under 200 px wide.
+    detail-short: string,
+    forecast-short: string,
     // Pace estimate line; empty = none. forecast-level: 0 ok, 1 warn, 2 critical.
     forecast: string,
     // The same estimate in words, for screen readers.
@@ -113,6 +116,9 @@ component IconButton inherits Rectangle {
 
 component Bar inherits VerticalLayout {
     in property <BarData> d;
+    // Short wording for the reset time and estimate; set by the widget from its own width (a bar
+    // reading its own width would loop, because its text decides how wide it wants to be).
+    in property <bool> narrow;
     spacing: 3px;
     accessible-role: progress-indicator;
     accessible-label: d.label;
@@ -146,13 +152,67 @@ component Bar inherits VerticalLayout {
             background: Pal.level-color(d.level);
         }
     }
-    // The reset time and the pace estimate always share one line. The widget's minimum width (224 px,
-    // WIDGET_MIN_WIDTH) leaves the bar 200 px, enough for the longest text (about 195 px).
+    // The reset time and the pace estimate always share one line. Under a bar width of 200 px (the
+    // longest full wording is about 195 px, widget width under 224 px) both use their short wording;
+    // the narrowest widget (180 px) leaves the bar 156 px.
     HorizontalLayout {
         spacing: 4px;
         alignment: start;
-        Text { text: d.detail; color: Pal.subtext; font-size: 10px; }
-        if d.forecast != "": Text { text: "· " + d.forecast; color: d.forecast-level == 2 ? Pal.crit : d.forecast-level == 1 ? Pal.warn : Pal.subtext; font-size: 10px; }
+        Text { text: root.narrow ? d.detail-short : d.detail; color: Pal.subtext; font-size: 10px; }
+        if d.forecast != "": Text { text: "· " + (root.narrow ? d.forecast-short : d.forecast); color: d.forecast-level == 2 ? Pal.crit : d.forecast-level == 1 ? Pal.warn : Pal.subtext; font-size: 10px; }
+    }
+}
+
+component SectionView inherits VerticalLayout {
+    in property <SectionData> s;
+    in property <bool> compact;
+    // The header buttons (compact, refresh, hide) are drawn by exactly one section.
+    in property <bool> show-buttons;
+    in property <bool> narrow;
+    callback toggle-compact-requested();
+    callback refresh-requested();
+    callback hide-requested();
+    spacing: 6px;
+
+    if root.compact: HorizontalLayout {
+        Text { text: s.compact; color: Pal.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+        // Session activity: a dot in the level's colour, and how many sessions are busy.
+        if s.activity-level > 1: VerticalLayout {
+            alignment: center;
+            padding-left: 8px;
+            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Pal.activity-color(s.activity-level); }
+        }
+        if s.activity-busy > 0: Text { text: " " + s.activity-busy; color: Pal.subtext; font-size: 11px; vertical-alignment: center; }
+        if s.problem != "" || s.stale: Text { text: " ⚠"; color: Pal.warn; font-size: 12px; vertical-alignment: center; }
+        Rectangle { }
+        if root.show-buttons: IconButton { chevron: root.compact ? 1 : 0; hint: root.compact ? "Expand widget" : "Compact mode"; clicked => { root.toggle-compact-requested(); } }
+        if root.show-buttons: IconButton { refresh-icon: true; hint: "Refresh"; clicked => { root.refresh-requested(); } }
+        if root.show-buttons: IconButton { glyph: "×"; hint: "Hide widget"; clicked => { root.hide-requested(); } }
+    }
+
+    if !root.compact: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            Text { text: s.title; color: Pal.text; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { }
+            if root.show-buttons: IconButton { chevron: root.compact ? 1 : 0; hint: root.compact ? "Expand widget" : "Compact mode"; clicked => { root.toggle-compact-requested(); } }
+            if root.show-buttons: IconButton { refresh-icon: true; hint: "Refresh"; clicked => { root.refresh-requested(); } }
+            if root.show-buttons: IconButton { glyph: "×"; hint: "Hide widget"; clicked => { root.hide-requested(); } }
+        }
+        if s.problem != "": Text { text: "⚠ " + s.problem; color: Pal.warn; font-size: 11px; wrap: word-wrap; }
+        for b in s.bars: Bar { d: b; narrow: root.narrow; }
+        for c in s.chips: HorizontalLayout {
+            spacing: 6px;
+            accessible-role: text;
+            accessible-label: "Sessions: " + c.text;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Pal.activity-color(c.level); }
+            }
+            Text { text: c.text; color: c.level == 4 ? Pal.warn : Pal.text; font-size: 11px; font-weight: c.level == 4 ? 600 : 400; wrap: word-wrap; }
+        }
+        if s.reset-credits != "": Text { text: s.reset-credits; color: Pal.ok; font-size: 10px; wrap: word-wrap; }
+        Text { text: s.updated; color: s.stale ? Pal.warn : Pal.subtext; font-size: 10px; }
     }
 }
 
@@ -172,6 +232,7 @@ export component Widget inherits Window {
     in-out property <length> normal-width: 250px;
     in property <length> resize-min: 160px;
     in property <length> resize-max: 500px;
+    in property <length> columns-min: 448px;
     in property <bool> on-top: true;
     callback start-drag();
     // The user let go of the resize grip; the argument is the new width.
@@ -198,49 +259,38 @@ export component Widget inherits Window {
             padding: 12px;
             spacing: 8px;
 
-            for s[i] in root.sections: VerticalLayout {
-                spacing: 6px;
-                if i > 0: Rectangle { height: 1px; background: Pal.divider; }
-
-                if root.compact: HorizontalLayout {
-                    Text { text: s.compact; color: Pal.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-                    // Session activity: a dot in the level's colour, and how many sessions are busy.
-                    if s.activity-level > 1: VerticalLayout {
-                        alignment: center;
-                        padding-left: 8px;
-                        Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Pal.activity-color(s.activity-level); }
+            // Normal mode at columns-min or wider: providers side by side, one row. Otherwise stacked.
+            if !root.compact && root.width >= root.columns-min && root.sections.length > 1: HorizontalLayout {
+                spacing: 8px;
+                for s[i] in root.sections: HorizontalLayout {
+                    spacing: 8px;
+                    if i > 0: Rectangle { width: 1px; background: Pal.divider; }
+                    SectionView {
+                        s: s;
+                        compact: false;
+                        show-buttons: i == root.sections.length - 1;
+                        narrow: false;
+                        horizontal-stretch: 1;
+                        toggle-compact-requested => { root.toggle-compact-requested(); }
+                        refresh-requested => { root.refresh-requested(); }
+                        hide-requested => { root.hide-requested(); }
                     }
-                    if s.activity-busy > 0: Text { text: " " + s.activity-busy; color: Pal.subtext; font-size: 11px; vertical-alignment: center; }
-                    if s.problem != "" || s.stale: Text { text: " ⚠"; color: Pal.warn; font-size: 12px; vertical-alignment: center; }
-                    Rectangle { }
-                    if i == 0: IconButton { chevron: root.compact ? 1 : 0; hint: root.compact ? "Expand widget" : "Compact mode"; clicked => { root.toggle-compact-requested(); } }
-                    if i == 0: IconButton { refresh-icon: true; hint: "Refresh"; clicked => { root.refresh-requested(); } }
-                    if i == 0: IconButton { glyph: "×"; hint: "Hide widget"; clicked => { root.hide-requested(); } }
                 }
-
-                if !root.compact: VerticalLayout {
-                    spacing: 6px;
-                    HorizontalLayout {
-                        Text { text: s.title; color: Pal.text; font-size: 13px; font-weight: 700; vertical-alignment: center; }
-                        Rectangle { }
-                        if i == 0: IconButton { chevron: root.compact ? 1 : 0; hint: root.compact ? "Expand widget" : "Compact mode"; clicked => { root.toggle-compact-requested(); } }
-                        if i == 0: IconButton { refresh-icon: true; hint: "Refresh"; clicked => { root.refresh-requested(); } }
-                        if i == 0: IconButton { glyph: "×"; hint: "Hide widget"; clicked => { root.hide-requested(); } }
+            }
+            if root.compact || root.width < root.columns-min || root.sections.length <= 1: VerticalLayout {
+                spacing: 8px;
+                for s[i] in root.sections: VerticalLayout {
+                    spacing: 8px;
+                    if i > 0: Rectangle { height: 1px; background: Pal.divider; }
+                    SectionView {
+                        s: s;
+                        compact: root.compact;
+                        show-buttons: i == 0;
+                        narrow: root.width < 224px;
+                        toggle-compact-requested => { root.toggle-compact-requested(); }
+                        refresh-requested => { root.refresh-requested(); }
+                        hide-requested => { root.hide-requested(); }
                     }
-                    if s.problem != "": Text { text: "⚠ " + s.problem; color: Pal.warn; font-size: 11px; wrap: word-wrap; }
-                    for b in s.bars: Bar { d: b; }
-                    for c in s.chips: HorizontalLayout {
-                        spacing: 6px;
-                        accessible-role: text;
-                        accessible-label: "Sessions: " + c.text;
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Pal.activity-color(c.level); }
-                        }
-                        Text { text: c.text; color: c.level == 4 ? Pal.warn : Pal.text; font-size: 11px; font-weight: c.level == 4 ? 600 : 400; wrap: word-wrap; }
-                    }
-                    if s.reset-credits != "": Text { text: s.reset-credits; color: Pal.ok; font-size: 10px; wrap: word-wrap; }
-                    Text { text: s.updated; color: s.stale ? Pal.warn : Pal.subtext; font-size: 10px; }
                 }
             }
 

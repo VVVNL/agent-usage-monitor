@@ -139,8 +139,11 @@ impl ActivitySettings {
 
 /// Normal-mode widget width in logical pixels: default, and the range the user can drag within.
 pub const WIDGET_DEFAULT_WIDTH: u32 = 250;
-pub const WIDGET_MIN_WIDTH: u32 = 224;
+pub const WIDGET_MIN_WIDTH: u32 = 180;
 pub const WIDGET_MAX_WIDTH: u32 = 500;
+/// From this width the widget shows its providers side by side (one row) instead of stacked.
+/// Two full-width bars need 12 + 200 + 17 + 200 + 12 px; see D-012.
+pub const WIDGET_TWO_COLUMN_MIN_WIDTH: u32 = 448;
 
 /// Turn a width from the resize grip into a stored width. Not-a-number gives the default.
 pub fn clamp_widget_width(w: f32) -> u32 {
@@ -406,14 +409,22 @@ mod tests {
         };
         assert_eq!(s(10).widget_width(), WIDGET_MIN_WIDTH);
         assert_eq!(
-            WIDGET_MIN_WIDTH, 224,
-            "narrower cannot keep the pace estimate on the reset-time line (see D-012)"
+            WIDGET_MIN_WIDTH, 180,
+            "narrower clips the reset-time line even in its short wording (see D-012)"
         );
         assert_eq!(s(10_000).widget_width(), WIDGET_MAX_WIDTH);
         assert_eq!(s(320).widget_width(), 320);
         assert_eq!(clamp_widget_width(f32::NAN), WIDGET_DEFAULT_WIDTH);
         assert_eq!(clamp_widget_width(333.6), 334);
         assert_eq!(clamp_widget_width(-5.0), WIDGET_MIN_WIDTH);
+    }
+
+    #[test]
+    fn two_columns_start_where_two_full_bars_fit() {
+        // padding 12 + bar 200 + gap 17 (8 + 1 px divider + 8) + bar 200 + padding 12
+        assert_eq!(WIDGET_TWO_COLUMN_MIN_WIDTH, 448);
+        const { assert!(WIDGET_TWO_COLUMN_MIN_WIDTH >= 12 + 200 + 17 + 200 + 12) };
+        const { assert!(WIDGET_TWO_COLUMN_MIN_WIDTH <= WIDGET_MAX_WIDTH) };
     }
 
     #[test]
