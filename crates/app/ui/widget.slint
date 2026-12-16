@@ -173,6 +173,8 @@ component SectionView inherits VerticalLayout {
     callback refresh-requested();
     callback hide-requested();
     spacing: 6px;
+    // Side by side, the shorter section keeps its content at the top instead of spreading out.
+    alignment: start;
 
     if root.compact: HorizontalLayout {
         Text { text: s.compact; color: Pal.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
@@ -192,7 +194,10 @@ component SectionView inherits VerticalLayout {
 
     if !root.compact: VerticalLayout {
         spacing: 6px;
+        alignment: start;
+        // Every section's title row is as tall as the one holding the buttons, so titles line up.
         HorizontalLayout {
+            min-height: 22px;
             Text { text: s.title; color: Pal.text; font-size: 13px; font-weight: 700; vertical-alignment: center; }
             Rectangle { }
             if root.show-buttons: IconButton { chevron: root.compact ? 1 : 0; hint: root.compact ? "Expand widget" : "Compact mode"; clicked => { root.toggle-compact-requested(); } }

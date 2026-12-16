@@ -7,8 +7,8 @@ All notable changes. Versions before 1.0 are betas.
 - **Two columns on a wide widget.** From 448 px wide, Claude Code and Codex CLI sit side by side in one row;
   narrower, they stack as before. The header buttons move to the right-hand column. Compact mode is unchanged.
 - **The narrowest widget is 180 px again (was 224 px in 0.11.17), and the reset time and pace estimate still share
-  one line.** Under 224 px wide the line is shortened to `4h 04m left · → full 1h 44m` (D-012). Not yet checked in
-  a real render of the app at 180 px or in two columns: tests cover the wording and the width rules only.
+  one line.** Under 224 px wide the line is shortened to `4h 04m left · → full 1h 44m` (D-012). Checked in
+  renders of the Windows build at 180, 250, 447, 448 and 500 px (dark and light); not yet seen live.
 
 ## 0.11.17
 

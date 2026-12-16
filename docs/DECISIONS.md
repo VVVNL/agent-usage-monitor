@@ -93,5 +93,5 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   not from the bar's: a bar reading its own width loops, because its text decides how wide it wants to be (the
   Slint compiler rejects it). Alternatives for the 180 px line: clip the text (hides the estimate), wrap (breaks
   "one line"), or keep 224 px (64 px wider than before, rejected by the owner). The 195 px for the longest full
-  line is from the Windows renders in D-011; the short wording and the width rules are covered by unit tests, but
-  a render at 180 px and in two columns has not been checked yet (see the changelog).
+  line is from the Windows renders in D-011; the short wording and the width rules are covered by unit tests, and
+  renders of the Windows build at 180, 250, 447, 448 and 500 px were checked (2026-12-16); not yet seen live.
