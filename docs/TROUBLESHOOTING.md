@@ -100,7 +100,7 @@ not a verified, still wanted download is deleted.
   start, the old version is not restarted. Start the app from the Start menu; it will say what happened.
 - **A new version never becomes "ready"**: downloads that fail are only logged (`diagnostics.log`) and retried at
   the next daily check. To try at once, choose "Update available: X — install…" in the tray menu, or restart the app.
-- **"could not keep the download"**: another program, often a virus scanner, was holding the new installer. The
+- **"could not put the download in place"** or **"could not use the download folder"**: another program, often a virus scanner, was holding the new installer. The
   app retries for a few seconds; with automatic updates on it keeps the download and tries again later.
 - **A portable copy sharing the same settings folder** removes the installed copy's download when it starts; the
   installed copy downloads it again.
