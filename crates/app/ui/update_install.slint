@@ -12,6 +12,8 @@ export component UpdateInstallWindow inherits Window {
     // Finished or failed: only Close (and maybe the release page) remain.
     in property <bool> done: false;
     in property <bool> show-page-button: false;
+    // "Later" once the update is downloaded: it stays available.
+    in property <string> dismiss-text: "Not now";
     callback install();
     callback open-page();
     callback dismiss();
@@ -26,7 +28,7 @@ export component UpdateInstallWindow inherits Window {
             spacing: 8px;
             alignment: end;
             if root.show-page-button && !root.busy: Button { text: "Open release page"; clicked => { root.open-page(); } }
-            if !root.busy && !root.done: Button { text: "Not now"; clicked => { root.dismiss(); } }
+            if !root.busy && !root.done: Button { text: root.dismiss-text; clicked => { root.dismiss(); } }
             if !root.busy && !root.done: Button { text: "Install now"; primary: true; clicked => { root.install(); } }
             if !root.busy && root.done: Button { text: "Close"; primary: true; clicked => { root.dismiss(); } }
         }

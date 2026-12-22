@@ -4,13 +4,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aum_app::activity::{self, ActivityView, Tracker};
-use aum_app::autoupdate::{Answer, Prompt, apply_answer, prompt_needed};
+use aum_app::autoupdate::{
+    Answer, Prompt, StartPlan, apply_answer, at_start, keep_download, offered, prompt_needed,
+    should_announce_ready, should_download, update_menu_text,
+};
 use aum_app::diagnostics;
 use aum_app::display::LayoutWatch;
 use aum_app::form::{self, Form};
@@ -26,7 +29,7 @@ use aum_providers::claude::activity::{ClaudeActivity, WslConfig};
 use aum_providers::codex::CodexProvider;
 use aum_providers::runner::{CommandRunner, SystemRunner, resolve_cli};
 use aum_store::{LoadOutcome, Paths, Settings, Theme, WidgetPos};
-use aum_update::{Action, Available, InstallError, Staged, UpdateState, Version};
+use aum_update::{Action, Available, InstallError, Ready, UpdateState, Version, ready};
 use chrono::Utc;
 #[cfg(windows)]
 use slint::winit_030::winit::platform::windows::WindowExtWindows;
@@ -183,7 +186,7 @@ struct MenuState {
     intervals: Vec<(u64, CheckMenuItem)>,
     /// "Custom…" entry: checked, and labelled with the value, when the interval is not a preset.
     custom_interval: CheckMenuItem,
-    /// "Check for updates…", or "Update available: …" once one is known.
+    /// "Check for updates…", "Update available: …" once one is known, "Install …" once downloaded.
     update_item: MenuItem,
     show: CheckMenuItem,
     on_top: CheckMenuItem,
@@ -253,26 +256,17 @@ fn detect_can_self_install() -> bool {
     }
 }
 
-/// Text and enabled state of the tray's update entry.
-fn update_menu_text(
-    state: &UpdateState,
-    s: &Settings,
-    busy: bool,
-    can_self_install: bool,
-) -> (String, bool) {
-    if busy {
-        return ("Checking for updates…".to_owned(), false);
-    }
-    match state.available(&current_version(), s.update.include_beta) {
-        Some(a) => {
-            let how = match update_action(can_self_install) {
-                Action::Install => "install…",
-                Action::OpenPage => "open release page",
-            };
-            (format!("Update available: {} — {how}", a.version), true)
-        }
-        None => ("Check for updates…".to_owned(), true),
-    }
+/// The downloaded update in `updates`, proven again from disk. An error means the files must go.
+fn load_ready(updates: &Path) -> Result<Option<Ready>, InstallError> {
+    let Some(target) = aum_update::Target::current() else {
+        return Ok(None);
+    };
+    ready::load(
+        updates,
+        target,
+        &current_version(),
+        aum_update::public_key(),
+    )
 }
 
 /// First line of `<program> --version`, or `None` when it cannot be run.
@@ -563,22 +557,26 @@ struct App {
     settle: Timer,
     /// Watches the monitor layout while the widget is visible (see `DISPLAY_POLL`).
     display_poll: Timer,
-    /// What the update check remembers (`update.json`); nothing is downloaded or installed.
+    /// What updating remembers between runs (`update.json`).
     update: UpdateState,
     update_busy: bool,
     /// This copy can replace itself in place: a Windows copy installed with the setup program, or a macOS
     /// app in a writable folder (see `detect_can_self_install`).
     can_self_install: bool,
     install_win: Option<UpdateInstallWindow>,
-    /// Downloading, checking or handing over to the installer (Windows) or the swap helper (macOS).
+    /// The user is waiting for an install (possibly for its download), or it was handed over.
     installing: bool,
+    /// The installer (Windows) or the swap helper (macOS) was started from `updates/`: the app is
+    /// about to quit and must leave that folder alone.
+    handed_over: bool,
+    /// The version the user chose to install, fixed at the click whatever a later check says.
+    install_version: Option<Version>,
+    /// The version being downloaded into `updates/incoming`, for the user or in the background.
+    downloading: Option<Version>,
+    /// The downloaded update, verified and kept in `updates/ready`.
+    ready: Option<Ready>,
     /// The last error logged per provider, so each new message is written to `diagnostics.log` once.
     logged_errors: HashMap<ProviderId, String>,
-    /// The version being installed, fixed when the download starts: the helper must expect exactly the
-    /// file that was verified, whatever a later update check says.
-    install_version: Option<String>,
-    /// The install window was closed while downloading: do not run the installer afterwards.
-    install_cancelled: bool,
     quit_timer: Timer,
     /// Hourly "is the daily check due?" timer, and the one-shot first check after start.
     update_timer: Timer,
@@ -729,12 +727,7 @@ impl App {
                     }
                 }
             } else {
-                let update = update_menu_text(
-                    &self.update,
-                    &self.settings,
-                    self.update_busy,
-                    self.can_self_install,
-                );
+                let update = self.update_menu();
                 let (menu, state) =
                     build_menu(&model, self.notice.as_deref(), &self.settings, &update);
                 tray.set_menu(Some(Box::new(menu)));
@@ -1203,12 +1196,11 @@ impl App {
         if self.settings.update.checks_daily() != old.update.checks_daily() {
             self.schedule_update_checks(self.settings.update.checks_daily());
         }
-        // Switched off: the download is no longer wanted. An install in progress is using it.
-        if old.update.auto && !self.settings.update.auto && !self.installing {
-            aum_update::ready::clean(&self.paths.dir.join("updates"), false);
-        }
-        if self.settings.update.include_beta != old.update.include_beta {
-            self.refresh_update_menu();
+        if self.settings.update.auto != old.update.auto
+            || self.settings.update.include_beta != old.update.include_beta
+        {
+            self.discard_unwanted();
+            self.maybe_download();
         }
 
         let s = &self.settings;
@@ -1250,16 +1242,40 @@ impl App {
 
     // ----- update notifications (see docs/research/auto-update.md) -----
 
-    fn refresh_update_menu(&self) {
+    fn updates_dir(&self) -> PathBuf {
+        self.paths.dir.join("updates")
+    }
+
+    /// The newest version a check found, under the current settings.
+    fn available(&self) -> Option<Available> {
+        self.update
+            .available(&current_version(), self.settings.update.include_beta)
+    }
+
+    fn ready_version(&self) -> Option<&Version> {
+        self.ready.as_ref().map(|r| &r.version)
+    }
+
+    fn update_menu(&self) -> (String, bool) {
+        update_menu_text(
+            self.available().as_ref().map(|a| &a.version),
+            self.ready_version(),
+            update_action(self.can_self_install),
+            self.update_busy,
+        )
+    }
+
+    /// Show what is now known or downloaded in the tray menu and the settings window.
+    fn refresh_update_ui(&self) {
         if let Some(m) = &self.menu {
-            let (text, enabled) = update_menu_text(
-                &self.update,
-                &self.settings,
-                self.update_busy,
-                self.can_self_install,
-            );
+            let (text, enabled) = self.update_menu();
             m.update_item.set_text(text);
             m.update_item.set_enabled(enabled);
+        }
+        if let Some(w) = &self.settings_win {
+            let (status, button) = self.settings_update_ui();
+            w.set_update_status(status.into());
+            w.set_update_button_text(button.into());
         }
     }
 
@@ -1290,7 +1306,10 @@ impl App {
 
     fn auto_update_tick(&mut self) {
         if self.settings.update.checks_daily() && self.update.is_due(Utc::now()) {
-            self.start_update_check(false);
+            self.start_update_check(false); // downloads what it finds when it is done
+        } else {
+            // A version found earlier may still have to be downloaded (after a restart or a failure).
+            self.maybe_download();
         }
     }
 
@@ -1305,15 +1324,14 @@ impl App {
         if manual && !self.update.manual_check_allowed(now) {
             // Asked a moment ago: answer from memory instead of sending another request.
             let report = aum_update::Report {
-                available: self.update.available(&current_version(), include_beta),
+                available: self.available(),
                 error: self.update.last_error.clone(),
             };
             self.tell_update_result(&report);
             return;
         }
         self.update_busy = true;
-        self.refresh_update_menu();
-        self.refresh_settings_update();
+        self.refresh_update_ui();
         let mut state = self.update.clone();
         self.rt.spawn(async move {
             let report = aum_update::check(
@@ -1332,7 +1350,7 @@ impl App {
     }
 
     fn update_done(&mut self, state: UpdateState, report: &aum_update::Report, manual: bool) {
-        self.update = state;
+        self.update.adopt_check(state);
         self.update_busy = false;
         if let Some(e) = &report.error {
             diag(&format!("update check failed: {e}"));
@@ -1347,11 +1365,11 @@ impl App {
             self.update.announced = Some(a.tag.clone());
         }
         self.update.save(&self.paths);
-        self.refresh_update_menu();
-        self.refresh_settings_update();
+        self.refresh_update_ui();
         if announce {
             self.tell_update_result(report);
         }
+        self.maybe_download();
     }
 
     fn tell_update_result(&self, report: &aum_update::Report) {
@@ -1371,10 +1389,10 @@ impl App {
     }
 
     fn open_update_page(&self) {
-        let found = self
-            .update
-            .available(&current_version(), self.settings.update.include_beta);
-        if let Some(url) = found.and_then(|a| aum_update::release_page(&a.tag)) {
+        if let Some(url) = self
+            .available()
+            .and_then(|a| aum_update::release_page(&a.tag))
+        {
             open_url(&url);
         }
     }
@@ -1421,15 +1439,15 @@ impl App {
 
     /// The tray entry and the Settings button do the same: check, or act on what was found.
     fn on_update_clicked(&mut self) {
-        let found = self
-            .update
-            .available(&current_version(), self.settings.update.include_beta);
-        match found {
-            Some(a) => match update_action(self.can_self_install) {
-                Action::Install => self.open_install_window(&a),
-                Action::OpenPage => self.open_update_page(),
-            },
-            None => self.start_update_check(true),
+        if self.handed_over {
+            return; // about to quit
+        }
+        let found = self.available();
+        let offer = offered(found.as_ref().map(|a| &a.version), self.ready_version()).cloned();
+        match (offer, update_action(self.can_self_install)) {
+            (Some(version), Action::Install) => self.open_install_window(&version),
+            (Some(_), Action::OpenPage) => self.open_update_page(),
+            (None, _) => self.start_update_check(true),
         }
     }
 
@@ -1439,17 +1457,19 @@ impl App {
             return ("Checking for updates…".to_owned(), "Checking…".to_owned());
         }
         let current = current_version();
-        match self
-            .update
-            .available(&current, self.settings.update.include_beta)
-        {
-            Some(a) => {
+        let found = self.available();
+        match offered(found.as_ref().map(|a| &a.version), self.ready_version()) {
+            Some(version) if self.ready_version() == Some(version) => (
+                format!("Version {version} is ready to install (you have {current})."),
+                format!("Install {version}"),
+            ),
+            Some(version) => {
                 let button = match update_action(self.can_self_install) {
-                    Action::Install => format!("Install {}…", a.version),
+                    Action::Install => format!("Install {version}…"),
                     Action::OpenPage => "Open release page".to_owned(),
                 };
                 (
-                    format!("Version {} is available (you have {current}).", a.version),
+                    format!("Version {version} is available (you have {current})."),
                     button,
                 )
             }
@@ -1464,186 +1484,401 @@ impl App {
         }
     }
 
-    fn refresh_settings_update(&self) {
-        if let Some(w) = &self.settings_win {
-            let (status, button) = self.settings_update_ui();
-            w.set_update_status(status.into());
-            w.set_update_button_text(button.into());
+    // ----- downloading and installing an update (see docs/research/auto-update.md) -----
+
+    /// What `at_start` says under the current settings, for the rules that also hold while running.
+    fn update_plan(&self) -> StartPlan {
+        at_start(
+            &self.settings.update,
+            self.installs_updates(),
+            self.ready_version(),
+            &self.update,
+            &current_version(),
+        )
+    }
+
+    /// Delete the download if it is no longer wanted (switched off, or a beta with betas off). An
+    /// install in progress is using it.
+    fn discard_unwanted(&mut self) {
+        if !self.installing && self.update_plan().discard {
+            self.drop_ready();
+        }
+        self.refresh_update_ui();
+    }
+
+    fn drop_ready(&mut self) {
+        self.ready = None;
+        ready::clean(&self.updates_dir(), false);
+    }
+
+    /// Download the newest version in the background, if automatic updates want it.
+    fn maybe_download(&mut self) {
+        let Some(found) = self.available() else {
+            return;
+        };
+        if should_download(
+            &self.settings.update,
+            self.installs_updates(),
+            self.installing || self.downloading.is_some(),
+            Some(&found.version),
+            self.ready_version(),
+        ) && let Err(e) = self.start_download(&found)
+        {
+            diag(&format!("update download: {e}"));
         }
     }
 
-    // ----- installing an update (Windows, setup-installed copies; see docs/research/auto-update.md) -----
+    /// Download and verify `found` into `updates/incoming`; `download_done` takes it from there.
+    /// Only one download runs at a time.
+    fn start_download(&mut self, found: &Available) -> Result<(), String> {
+        let target = aum_update::Target::current()
+            .ok_or("updating in place is not supported on this system")?;
+        let plan = aum_update::plan_for(found, target).map_err(|e| e.to_string())?;
+        let updates = self.updates_dir();
+        // Leftovers of an earlier attempt must not end up in the finished download.
+        ready::clean(&updates, self.ready.is_some());
+        self.downloading = Some(found.version.clone());
+        self.rt.spawn(async move {
+            let result = aum_update::stage(
+                &SystemRunner,
+                &aum_update::fetch::curl_path(),
+                &plan,
+                aum_update::public_key(),
+                &updates.join(ready::INCOMING),
+            )
+            .await;
+            let _ = slint::invoke_from_event_loop(move || {
+                with_app(|a| a.download_done(result.map(|_| ())));
+            });
+        });
+        Ok(())
+    }
 
-    fn open_install_window(&mut self, found: &Available) {
-        if let Some(w) = &self.install_win {
-            let _ = w.show();
+    fn download_done(&mut self, result: Result<(), InstallError>) {
+        let version = self.downloading.take();
+        if self.handed_over {
+            return; // the installer is running from `updates/`
+        }
+        let asked_for = self.installing && version == self.install_version;
+        let result = match result {
+            Ok(()) if asked_for || keep_download(&self.settings.update) => self.take_download(),
+            other => other.map_err(|e| e.to_string()),
+        };
+        if let Err(e) = &result {
+            diag(&format!("update download failed: {e}"));
+        }
+        ready::clean(&self.updates_dir(), self.ready.is_some());
+
+        if self.installing {
+            // The user is waiting, for this version or for another that could not start before it.
+            match result {
+                Err(e) if asked_for => self.install_failed(&e),
+                _ if asked_for && self.ready_version() != self.install_version.as_ref() => {
+                    self.install_failed("the downloaded file is not the expected version");
+                }
+                _ => self.continue_install(),
+            }
+            self.refresh_update_ui();
             return;
         }
-        let Ok(win) = UpdateInstallWindow::new() else {
+        self.discard_unwanted();
+        if let Some(version) = self.ready_version().cloned()
+            && should_announce_ready(&self.update, &version)
+        {
+            self.update.ready_announced = Some(version.to_string());
+            self.update.save(&self.paths);
+            self.open_install_window(&version);
+        }
+    }
+
+    /// Make the finished download the ready one and prove it from disk.
+    fn take_download(&mut self) -> Result<(), String> {
+        let updates = self.updates_dir();
+        // If this fails, the older download (if any) is still in place.
+        ready::promote(&updates).map_err(|e| format!("could not keep the download: {e}"))?;
+        match load_ready(&updates) {
+            Ok(ready) => {
+                self.ready = ready;
+                Ok(())
+            }
+            Err(e) => {
+                self.drop_ready();
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Ask whether to install `version` now, whether or not it has been downloaded yet.
+    fn open_install_window(&mut self, version: &Version) {
+        if self.install_win.is_none() {
+            let Ok(win) = UpdateInstallWindow::new() else {
+                return;
+            };
+            win.on_install(|| with_app(App::begin_install));
+            win.on_dismiss(|| with_app(App::close_install_window));
+            win.on_open_page(|| with_app(|a| a.open_update_page()));
+            win.window().on_close_requested(|| {
+                let _ = slint::invoke_from_event_loop(|| with_app(App::close_install_window));
+                slint::CloseRequestResponse::HideWindow
+            });
+            self.install_win = Some(win);
+        }
+        let Some(win) = &self.install_win else {
             return;
         };
-        win.set_heading(format!("Install version {}?", found.version).into());
-        win.set_message(
-            if cfg!(target_os = "macos") {
-                "The new version is downloaded from this project's GitHub release and checked \
-                 against the project's signature before it replaces this app. The app closes and \
-                 starts again when it is done. Your settings are kept. The app is not notarized by \
-                 Apple, so macOS may ask you to confirm it the first time."
+        if !self.installing {
+            // Also when it was open already: it may have been about an older version.
+            let ready = self.ready_version() == Some(version);
+            let app = if cfg!(target_os = "macos") {
+                "app"
             } else {
-                "The installer is downloaded from this project's GitHub release and checked \
-                 against the project's signature before it runs. The widget closes and starts \
-                 again when it is done. Your settings are kept."
+                "widget"
+            };
+            let mut message = if ready {
+                format!(
+                    "The new version was downloaded from this project's GitHub release and checked \
+                     against the project's signature. The {app} closes and starts again when it is \
+                     installed. Your settings are kept."
+                )
+            } else {
+                format!(
+                    "The new version is downloaded from this project's GitHub release and checked \
+                     against the project's signature before it is installed. The {app} closes and \
+                     starts again when it is done. Your settings are kept."
+                )
+            };
+            if cfg!(target_os = "macos") {
+                message.push_str(
+                    " The app is not notarized by Apple, so macOS may ask you to confirm it the \
+                     first time.",
+                );
             }
-            .into(),
-        );
-        win.on_install(|| with_app(App::begin_install));
-        win.on_dismiss(|| with_app(App::close_install_window));
-        win.on_open_page(|| with_app(|a| a.open_update_page()));
-        win.window().on_close_requested(|| {
-            let _ = slint::invoke_from_event_loop(|| with_app(App::close_install_window));
-            slint::CloseRequestResponse::HideWindow
-        });
+            if ready && self.update_plan().install {
+                message.push_str(
+                    " If you choose Later, it is installed the next time the app starts.",
+                );
+            }
+            win.set_busy(false);
+            win.set_done(false);
+            win.set_show_page_button(false);
+            win.set_dismiss_text(if ready { "Later" } else { "Not now" }.into());
+            win.set_heading(
+                if ready {
+                    format!("Version {version} is ready")
+                } else {
+                    format!("Install version {version}?")
+                }
+                .into(),
+            );
+            win.set_message(message.into());
+        }
         let _ = win.show();
-        self.install_win = Some(win);
     }
 
     fn close_install_window(&mut self) {
-        if self.installing {
-            // Closed while downloading or handing over: let it finish but do not run the installer.
-            self.install_cancelled = true;
+        if !self.handed_over {
+            // Closed while downloading: let that finish, but do not install it.
+            self.installing = false;
         }
         if let Some(w) = self.install_win.take() {
             let _ = w.hide();
         }
     }
 
+    fn show_install_progress(&self, heading: String, message: &str) {
+        if let Some(w) = &self.install_win {
+            w.set_busy(true);
+            w.set_heading(heading.into());
+            w.set_message(message.into());
+        }
+    }
+
+    /// The user chose "Install now".
     fn begin_install(&mut self) {
         if self.installing {
             return;
         }
-        let Some(found) = self
-            .update
-            .available(&current_version(), self.settings.update.include_beta)
+        let found = self.available();
+        let Some(version) =
+            offered(found.as_ref().map(|a| &a.version), self.ready_version()).cloned()
         else {
             return;
         };
-        let Some(target) = aum_update::Target::current() else {
-            return self.install_failed("updating in place is not supported on this system");
-        };
-        let plan = match aum_update::plan_for(&found, target) {
-            Ok(p) => p,
-            Err(e) => return self.install_failed(&e.to_string()),
-        };
         self.installing = true;
-        self.install_cancelled = false;
-        self.install_version = Some(found.version.to_string());
-        if let Some(w) = &self.install_win {
-            w.set_busy(true);
-            w.set_heading(format!("Downloading version {}…", found.version).into());
-            w.set_message(
-                "Downloading the update and checking its signature. This takes a few seconds."
-                    .into(),
-            );
-        }
-        let dir = self.paths.dir.join("updates");
-        let key = aum_update::public_key();
-        self.rt.spawn(async move {
-            let _ = std::fs::remove_dir_all(&dir); // leftovers of an earlier attempt
-            let result = aum_update::stage(
-                &SystemRunner,
-                &aum_update::fetch::curl_path(),
-                &plan,
-                key,
-                &dir,
-            )
-            .await;
-            let _ = slint::invoke_from_event_loop(move || {
-                with_app(|a| a.install_staged(result));
-            });
-        });
+        // Asked and answered: do not ask again when the download is done.
+        self.update.ready_announced = Some(version.to_string());
+        self.install_version = Some(version);
+        self.continue_install();
     }
 
-    fn install_staged(&mut self, result: Result<Staged, InstallError>) {
-        self.installing = false;
-        if self.install_cancelled {
-            let _ = std::fs::remove_dir_all(self.paths.dir.join("updates"));
+    /// Install the version the user chose if it is downloaded; otherwise download it first.
+    fn continue_install(&mut self) {
+        let Some(version) = self.install_version.clone() else {
+            return self.install_failed("the version to install is not known");
+        };
+        if self.ready_version() == Some(&version) {
+            if let Err(e) = self.install_ready(false) {
+                self.install_failed(&e);
+                // The window has just said so; the next start need not.
+                self.failure_was_told();
+            }
             return;
         }
-        let staged = match result {
-            Ok(s) => s,
-            Err(e) => {
-                diag(&format!("update install refused: {e}"));
-                return self.install_failed(&e.to_string());
-            }
+        self.show_install_progress(
+            format!("Downloading version {version}…"),
+            "Downloading the update and checking its signature. This takes a few seconds.",
+        );
+        if self.downloading.is_some() {
+            return; // `download_done` continues, whichever version this one is
+        }
+        let started = match self.available().filter(|a| a.version == version) {
+            Some(found) => self.start_download(&found),
+            None => Err("this version is no longer offered".to_owned()),
         };
-        // Verified a moment ago; hash again right before running it.
-        if let Err(e) = aum_update::install::recheck(&staged) {
-            diag(&format!("update install refused at the last check: {e}"));
-            return self.install_failed(&e.to_string());
+        if let Err(e) = started {
+            self.install_failed(&e);
         }
-        match self.hand_over(&staged) {
-            Ok(()) => {
-                diag("update: verified update handed over, closing for it");
-                if let Some(w) = &self.install_win {
-                    w.set_busy(true);
-                    w.set_heading("Installing…".into());
-                    w.set_message(
-                        "The widget closes now and starts again when the update is done.".into(),
-                    );
-                }
-                self.installing = true; // keeps the window from being treated as cancellable
-                self.quit_timer
-                    .start(TimerMode::SingleShot, Duration::from_millis(1500), || {
-                        let _ = slint::quit_event_loop();
-                    });
-            }
-            Err(e) => {
-                diag(&format!("update: could not start the update: {e}"));
-                self.install_failed(&format!("could not start the update ({e})"));
+    }
+
+    /// Install the downloaded update and quit. The attempt is recorded on disk before anything is
+    /// started, so a version that does not take effect is not installed by itself again; an
+    /// `automatic` install does not go ahead without that record.
+    fn install_ready(&mut self, automatic: bool) -> Result<(), String> {
+        let ready = self.ready.clone().ok_or("the update is not downloaded")?;
+        if !self.update.record_attempt(&ready.version, &self.paths) {
+            diag("update: could not record the install attempt");
+            if automatic {
+                return Err("the attempt could not be recorded".to_owned());
             }
         }
+        // Verified before, perhaps long ago; hash again right before running it.
+        if let Err(e) = aum_update::install::recheck(&ready.staged) {
+            self.drop_ready();
+            return Err(e.to_string());
+        }
+        self.hand_over(&ready)
+            .map_err(|e| format!("could not start the update ({e})"))?;
+        diag(&format!(
+            "update: verified update {} handed over, closing for it",
+            ready.version
+        ));
+        self.installing = true;
+        self.handed_over = true;
+        self.show_install_progress(
+            format!("Installing version {}…", ready.version),
+            "The app closes now and starts again when the update is done.",
+        );
+        self.quit_timer
+            .start(TimerMode::SingleShot, Duration::from_millis(1500), || {
+                let _ = slint::quit_event_loop();
+            });
+        Ok(())
     }
 
     /// Start the step that replaces this program: the silent installer on Windows, the helper
     /// script that swaps the app bundle on macOS. Both outlive this process; the caller quits.
-    fn hand_over(&self, staged: &Staged) -> Result<(), String> {
+    fn hand_over(&self, ready: &Ready) -> Result<(), String> {
         #[cfg(windows)]
         {
-            aum_platform::spawn_detached(&staged.setup_path, &aum_update::INSTALLER_ARGS)
+            aum_platform::spawn_detached(&ready.staged.setup_path, &aum_update::INSTALLER_ARGS)
         }
         #[cfg(target_os = "macos")]
         {
-            let version = self
-                .install_version
-                .clone()
-                .ok_or("the version to install is not known")?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let bundle = aum_update::macos::bundle_for_exe(&exe).ok_or("not running as an app")?;
-            let work = self.paths.dir.join("updates");
+            let work = self.updates_dir();
             let script = aum_update::macos::write_swap_script(&work).map_err(|e| e.to_string())?;
             let args = aum_update::macos::SwapJob {
                 script: &script,
                 bundle: &bundle,
-                image: &staged.setup_path,
-                sha256: &staged.sha256,
-                version: &version,
+                image: &ready.staged.setup_path,
+                sha256: &ready.staged.sha256,
+                version: &ready.version.to_string(),
                 pid: std::process::id(),
                 work: &work,
                 result: &self.paths.dir.join(aum_update::macos::RESULT_FILE),
             }
             .args();
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            aum_platform::spawn_detached(std::path::Path::new("/bin/sh"), &refs)
+            aum_platform::spawn_detached(Path::new("/bin/sh"), &refs)
         }
         #[cfg(not(any(windows, target_os = "macos")))]
         {
-            let _ = staged;
+            let _ = ready;
             Err("updating in place is not supported on this system".to_owned())
         }
     }
 
+    /// The first thing the event loop runs: install the downloaded update if `plan` says so,
+    /// otherwise (or if that could not be started) start normally.
+    fn start_up(&mut self, mut plan: StartPlan) {
+        if plan.install {
+            if self.install_at_start() {
+                return; // closing for the installer: no widget, checks or question
+            }
+            plan = self.update_plan(); // the attempt now counts as one that failed
+        }
+        if plan.tell_failed {
+            self.tell_install_failed();
+        }
+        if self.settings.widget_visible {
+            self.show_widget();
+        }
+        self.schedule_update_checks(false);
+        // Ask the one-time question a little after start, not in the middle of the first paint.
+        self.prompt_timer
+            .start(TimerMode::SingleShot, Duration::from_secs(20), || {
+                with_app(App::maybe_prompt_for_updates)
+            });
+    }
+
+    /// Whether the downloaded update was handed over, so the app is about to quit.
+    fn install_at_start(&mut self) -> bool {
+        let Some(version) = self.ready_version().cloned() else {
+            self.installing = false;
+            return false;
+        };
+        self.open_install_window(&version);
+        self.show_install_progress(
+            format!("Installing version {version}…"),
+            "The app starts again when the update is done.",
+        );
+        match self.install_ready(true) {
+            Ok(()) => true,
+            Err(e) => {
+                diag(&format!("update: not installed at start: {e}"));
+                self.close_install_window();
+                self.refresh_update_ui();
+                false
+            }
+        }
+    }
+
+    /// Say, once, that the last install did not take effect.
+    fn tell_install_failed(&mut self) {
+        let Some(version) = self.update.attempted.clone() else {
+            return;
+        };
+        diag(&format!("update: the update to {version} did not finish"));
+        std::thread::spawn(move || {
+            let msg = format!(
+                "The update to {version} did not finish. You can install it from the tray menu."
+            );
+            if let Err(e) = aum_platform::toast("Agent Usage Monitor", &msg) {
+                diag(&format!("update toast failed: {e}"));
+            }
+        });
+        self.failure_was_told();
+    }
+
+    fn failure_was_told(&mut self) {
+        self.update.failure_told.clone_from(&self.update.attempted);
+        self.update.save(&self.paths);
+    }
+
     fn install_failed(&mut self, why: &str) {
         self.installing = false;
+        self.discard_unwanted(); // the settings may have changed while it was in use
         if let Some(w) = &self.install_win {
             w.set_busy(false);
             w.set_done(true);
@@ -1793,7 +2028,6 @@ fn run_inner() -> Result<(), String> {
         // as the Codex app's install folder will not resolve until the app is started normally.
         diag("started with RedirectionGuard enforced: CLIs behind junctions may not be found");
     }
-    // An installer left over from an update that already ran (or was abandoned) is not needed any more.
     // macOS: an update that could not unmount its disk image leaves it mounted inside `updates/`;
     // let it go first, or the folder cannot be deleted.
     #[cfg(target_os = "macos")]
@@ -1808,12 +2042,13 @@ fn run_inner() -> Result<(), String> {
                 .status();
         }
     }
-    let _ = std::fs::remove_dir_all(paths.dir.join("updates"));
     // The macOS helper leaves a reason here when it could not replace the app and started the old
     // one again. Say so once, then forget it.
+    let mut failure_told = false;
     let result_file = paths.dir.join(aum_update::macos::RESULT_FILE);
     if let Ok(why) = std::fs::read_to_string(&result_file) {
         let _ = std::fs::remove_file(&result_file);
+        failure_told = true;
         let why = aum_core::sanitize_label(why.trim(), 160);
         diag(&format!("update: the last update did not finish: {why}"));
         let _ = aum_platform::toast(
@@ -1824,6 +2059,37 @@ fn run_inner() -> Result<(), String> {
         );
     }
     let (settings, outcome) = aum_store::load_settings(&paths);
+    let mut update_state = UpdateState::load(&paths);
+    let can_self_install = detect_can_self_install();
+    let installs_updates = update_action(can_self_install) == Action::Install;
+    // A downloaded update is proven again from its signature up; no network is used.
+    let updates = paths.dir.join("updates");
+    let ready = if installs_updates {
+        load_ready(&updates).unwrap_or_else(|e| {
+            diag(&format!("update: the download was refused: {e}"));
+            None
+        })
+    } else {
+        None
+    };
+    let mut plan = at_start(
+        &settings.update,
+        // Without the single-instance lock a second launch could install as well.
+        installs_updates && instance.is_some(),
+        ready.as_ref().map(|r| &r.version),
+        &update_state,
+        &current_version(),
+    );
+    let ready = ready.filter(|_| !plan.discard);
+    // Everything else goes: refused files, an unfinished download, an update that already ran.
+    ready::clean(&updates, ready.is_some());
+    if failure_told && plan.tell_failed {
+        plan.tell_failed = false; // the helper's own reason was shown above
+        update_state
+            .failure_told
+            .clone_from(&update_state.attempted);
+        update_state.save(&paths);
+    }
     let (cache, _) = aum_store::load_cache(&paths);
     if settings.launch_at_login {
         // Keep the login entry pointing at the exe that is actually running
@@ -1949,9 +2215,13 @@ fn run_inner() -> Result<(), String> {
         Utc::now(),
         settings.poll_interval(),
     );
-    let update_state = UpdateState::load(&paths);
-    let can_self_install = detect_can_self_install();
-    let update_ui = update_menu_text(&update_state, &settings, false, can_self_install);
+    let found = update_state.available(&current_version(), settings.update.include_beta);
+    let update_ui = update_menu_text(
+        found.as_ref().map(|a| &a.version),
+        ready.as_ref().map(|r| &r.version),
+        update_action(can_self_install),
+        false,
+    );
     let (menu, menu_state) = build_menu(&model, notice.as_deref(), &settings, &update_ui);
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -1968,7 +2238,6 @@ fn run_inner() -> Result<(), String> {
     let tick = Timer::default();
     tick.start(TimerMode::Repeated, TICK, || with_app(App::render));
 
-    let show_at_start = settings.widget_visible;
     let mut notifier = notify::Engine::new();
     notifier.import(aum_store::load_notified(&paths));
     let app = App {
@@ -1989,10 +2258,12 @@ fn run_inner() -> Result<(), String> {
         update_busy: false,
         can_self_install,
         install_win: None,
-        installing: false,
+        installing: plan.install,
+        handed_over: false,
         logged_errors: HashMap::new(),
         install_version: None,
-        install_cancelled: false,
+        downloading: None,
+        ready,
         quit_timer: Timer::default(),
         update_timer: Timer::default(),
         update_first: Timer::default(),
@@ -2006,19 +2277,7 @@ fn run_inner() -> Result<(), String> {
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     let _keep_instance_lock = instance;
 
-    if show_at_start {
-        let _ = slint::invoke_from_event_loop(|| with_app(|a| a.show_widget()));
-    }
-    let _ = slint::invoke_from_event_loop(|| {
-        with_app(|a| {
-            a.schedule_update_checks(false);
-            // Ask the one-time question a little after start, not in the middle of the first paint.
-            a.prompt_timer
-                .start(TimerMode::SingleShot, Duration::from_secs(20), || {
-                    with_app(App::maybe_prompt_for_updates)
-                });
-        })
-    });
+    let _ = slint::invoke_from_event_loop(move || with_app(|a| a.start_up(plan)));
 
     slint::run_event_loop_until_quit().map_err(|e| e.to_string())?;
 

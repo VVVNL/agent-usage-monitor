@@ -3,8 +3,9 @@
 //! `check` finds out whether GitHub lists a newer release of this program than the one running, and
 //! remembers the answer. `install` downloads and verifies an update (a signed checksum list, then the
 //! file's SHA-256), `ready` keeps a verified download across restarts and proves it again from disk, and
-//! `macos` carries the helper that replaces the macOS app; nothing is run until the app shell has the
-//! user's confirmation. Everything except the actual `curl` call is pure and unit-tested; see
+//! `macos` carries the helper that replaces the macOS app. This crate runs no installer: the app shell
+//! does, when the user chooses to install or, if they turned on automatic updates, at the next start.
+//! Everything except the actual `curl` call is pure and unit-tested; see
 //! docs/research/auto-update.md for the design and docs/PRIVACY.md for what leaves the computer.
 
 pub mod fetch;

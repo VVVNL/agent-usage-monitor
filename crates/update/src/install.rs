@@ -2,7 +2,9 @@
 //!
 //! Nothing here runs anything: `stage` downloads the checksum list, its signature and the installer
 //! into a private folder and only returns when the installer is proven to be the published one.
-//! Running it is the app shell's job, after the user said yes. See docs/research/auto-update.md.
+//! Running it is the app shell's job: when the user chooses to install, or at the next start if they
+//! turned on automatic updates. Either way `recheck` comes immediately before it. See
+//! docs/research/auto-update.md.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

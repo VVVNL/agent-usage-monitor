@@ -55,6 +55,19 @@ impl UpdateState {
         aum_store::write_json_atomic(&paths.dir.join("update.json"), self).is_ok()
     }
 
+    /// Remember, on disk, that `version` is about to be installed. To be called before anything is
+    /// started. When this returns `false` the next start would not know about the attempt, so an
+    /// automatic install must not go ahead; `self` is then as it was.
+    pub fn record_attempt(&mut self, version: &Version, paths: &Paths) -> bool {
+        let before = self.attempted.replace(version.to_string());
+        // Read it back: a file that can be written but not read would not stop a loop either.
+        let recorded = self.save(paths) && Self::load(paths).attempted == self.attempted;
+        if !recorded {
+            self.attempted = before;
+        }
+        recorded
+    }
+
     /// Take what a check found from `checked`, a copy made before the check ran. Only the check's
     /// own fields move across, so anything recorded here in the meantime is kept.
     pub fn adopt_check(&mut self, checked: UpdateState) {
@@ -246,6 +259,30 @@ mod tests {
         let file = dir.path().join("not-a-folder");
         std::fs::write(&file, "").unwrap();
         assert!(!UpdateState::default().save(&Paths::in_dir(&file)));
+    }
+
+    #[test]
+    fn an_attempt_counts_as_recorded_only_if_the_next_start_will_see_it() {
+        let new = Version::parse("0.12.0").unwrap();
+        let earlier = UpdateState {
+            attempted: Some("0.11.5".into()),
+            ready_announced: Some("0.12.0".into()),
+            ..Default::default()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::in_dir(dir.path());
+        let mut s = earlier.clone();
+        assert!(s.record_attempt(&new, &paths));
+        assert_eq!(s.attempted.as_deref(), Some("0.12.0"));
+        assert_eq!(UpdateState::load(&paths), s);
+
+        // Nothing can be written inside a file: the attempt did not happen as far as anyone knows.
+        let file = dir.path().join("not-a-folder");
+        std::fs::write(&file, "").unwrap();
+        let mut s = earlier.clone();
+        assert!(!s.record_attempt(&new, &Paths::in_dir(&file)));
+        assert_eq!(s, earlier);
     }
 
     #[test]

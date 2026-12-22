@@ -2,7 +2,7 @@
 //! updating remembers and what has been downloaded, for the app shell to act on.
 
 use aum_store::UpdateSettings;
-use aum_update::{UpdateState, Version};
+use aum_update::{Action, UpdateState, Version};
 
 /// What to do about updates as the app starts, before the widget appears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +35,10 @@ pub fn at_start(
             && ready.is_some_and(|ready| ready > current && attempted.as_ref() != Some(ready)),
         // A beta no longer wanted would also stop an older stable release being downloaded.
         discard: !s.auto || unwanted_beta || ready.is_some_and(|ready| ready <= current),
-        tell_failed: attempted
-            .is_some_and(|tried| tried > *current && parsed(&state.failure_told) != Some(tried)),
+        tell_failed: can_install
+            && attempted.is_some_and(|tried| {
+                tried > *current && parsed(&state.failure_told) != Some(tried)
+            }),
     }
 }
 
@@ -79,6 +81,38 @@ pub fn keep_download(s: &UpdateSettings) -> bool {
 /// Whether to say that `ready` can be installed; each version is announced once.
 pub fn should_announce_ready(state: &UpdateState, ready: &Version) -> bool {
     parsed(&state.ready_announced).as_ref() != Some(ready)
+}
+
+/// The version to offer: the newer of what a check found and what is already downloaded.
+pub fn offered<'a>(
+    available: Option<&'a Version>,
+    ready: Option<&'a Version>,
+) -> Option<&'a Version> {
+    available.max(ready)
+}
+
+/// Text and enabled state of the tray's update entry.
+pub fn update_menu_text(
+    available: Option<&Version>,
+    ready: Option<&Version>,
+    action: Action,
+    checking: bool,
+) -> (String, bool) {
+    if checking {
+        return ("Checking for updates…".to_owned(), false);
+    }
+    let text = match offered(available, ready) {
+        None => "Check for updates…".to_owned(),
+        Some(version) if ready == Some(version) => format!("Install {version}"),
+        Some(version) => {
+            let how = match action {
+                Action::Install => "install…",
+                Action::OpenPage => "open release page",
+            };
+            format!("Update available: {version} — {how}")
+        }
+    };
+    (text, true)
 }
 
 /// Which one-time question to ask.
@@ -251,6 +285,68 @@ mod tests {
             "a newer failure"
         );
         assert!(!start(&auto(), "0.12.0", &attempted("nonsense")).tell_failed);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_install_says_nothing_about_a_failed_install() {
+        // An older portable copy shares its settings folder with an installed one that updated fine.
+        let state = attempted("0.12.0");
+        assert!(!at_start(&auto(), false, None, &state, &v("0.11.0")).tell_failed);
+    }
+
+    #[test]
+    fn a_failed_attempt_to_hand_over_is_told_and_not_repeated() {
+        // The plan is made again after recording the attempt, in the same run and at the next start.
+        let mut state = UpdateState::default();
+        assert!(start(&auto(), "0.12.0", &state).install);
+        state.attempted = Some("0.12.0".into());
+        let plan = start(&auto(), "0.12.0", &state);
+        assert_eq!(
+            (plan.install, plan.discard, plan.tell_failed),
+            (false, false, true)
+        );
+        state.failure_told = state.attempted.clone();
+        let plan = start(&auto(), "0.12.0", &state);
+        assert_eq!(
+            (plan.install, plan.discard, plan.tell_failed),
+            (false, false, false)
+        );
+    }
+
+    #[test]
+    fn the_newest_of_what_is_known_and_what_is_downloaded_is_offered() {
+        let (old, new) = (v("0.12.0"), v("0.13.0"));
+        assert_eq!(offered(None, None), None);
+        assert_eq!(offered(Some(&new), None), Some(&new));
+        assert_eq!(offered(None, Some(&old)), Some(&old), "nothing remembered");
+        assert_eq!(offered(Some(&new), Some(&old)), Some(&new));
+        assert_eq!(offered(Some(&old), Some(&new)), Some(&new));
+    }
+
+    #[test]
+    fn the_tray_offers_a_downloaded_update_by_name() {
+        let (old, new) = (v("0.12.0"), v("0.13.0"));
+        let text = |available, ready, action| update_menu_text(available, ready, action, false).0;
+        assert_eq!(
+            text(Some(&old), Some(&old), Action::Install),
+            "Install 0.12.0"
+        );
+        assert_eq!(text(None, Some(&old), Action::Install), "Install 0.12.0");
+        assert_eq!(
+            text(Some(&new), Some(&old), Action::Install),
+            "Update available: 0.13.0 — install…",
+            "a newer one is not downloaded yet"
+        );
+        assert_eq!(
+            text(Some(&new), None, Action::OpenPage),
+            "Update available: 0.13.0 — open release page"
+        );
+        assert_eq!(text(None, None, Action::Install), "Check for updates…");
+        assert_eq!(
+            update_menu_text(None, Some(&old), Action::Install, true),
+            ("Checking for updates…".to_owned(), false)
+        );
+        assert!(update_menu_text(None, Some(&old), Action::Install, false).1);
     }
 
     #[test]
