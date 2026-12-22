@@ -33,6 +33,7 @@ mod ui {
             launch_at_login: true,
             update_check: false,
             update_beta: true,
+            update_auto: true,
             widget_visible: true,
             on_top: true,
             compact: false,
@@ -56,6 +57,7 @@ mod ui {
             wsl_claude_path: "".into(),
         });
         w.set_show_wsl(true);
+        w.set_can_self_install(true);
         w.window().set_size(slint::LogicalSize::new(400.0, 1250.0));
         w.show().unwrap();
         let weak = w.as_weak();

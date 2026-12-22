@@ -48,6 +48,8 @@ pub struct Form {
     /// Check GitHub for a newer version about once a day (off until the user says yes).
     pub update_check: bool,
     pub update_beta: bool,
+    /// Keep up to date automatically: download new versions and install them.
+    pub update_auto: bool,
     pub widget_visible: bool,
     pub on_top: bool,
     pub compact: bool,
@@ -99,6 +101,7 @@ impl Form {
             launch_at_login,
             update_check: s.update.check_daily,
             update_beta: s.update.include_beta,
+            update_auto: s.update.auto,
             widget_visible: s.widget_visible,
             on_top: s.widget_always_on_top,
             compact: s.widget_compact,
@@ -143,6 +146,13 @@ impl Form {
         }
         s.update.check_daily = self.update_check;
         s.update.include_beta = self.update_beta;
+        // This switch answers both forms of the question. It leaves `check_daily` as it was:
+        // automatic updates imply the check through `checks_daily`.
+        if self.update_auto != s.update.auto {
+            s.update.prompted = true;
+            s.update.auto_prompted = true;
+        }
+        s.update.auto = self.update_auto;
         s.widget_visible = self.widget_visible;
         s.widget_always_on_top = self.on_top;
         s.widget_compact = self.compact;
@@ -495,5 +505,32 @@ mod tests {
         f.update_check = true;
         f.apply_to(&mut s);
         assert!(s.update.check_daily && s.update.prompted);
+    }
+
+    #[test]
+    fn switching_automatic_updates_answers_both_questions() {
+        let mut s = Settings::default();
+        let mut f = Form::from_settings(&s, false);
+        assert!(!f.update_auto);
+        f.apply_to(&mut s);
+        assert!(!s.update.prompted && !s.update.auto_prompted);
+        f.update_auto = true;
+        f.apply_to(&mut s);
+        assert!(s.update.auto && s.update.prompted && s.update.auto_prompted);
+        assert!(Form::from_settings(&s, false).update_auto);
+    }
+
+    #[test]
+    fn switching_automatic_updates_off_leaves_the_daily_check_alone() {
+        for check_daily in [false, true] {
+            let mut s = Settings::default();
+            s.update.check_daily = check_daily;
+            s.update.auto = true;
+            let mut f = Form::from_settings(&s, false);
+            f.update_auto = false;
+            f.apply_to(&mut s);
+            assert!(!s.update.auto);
+            assert_eq!(s.update.check_daily, check_daily);
+        }
     }
 }

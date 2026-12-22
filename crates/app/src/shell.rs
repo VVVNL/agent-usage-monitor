@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aum_app::activity::{self, ActivityView, Tracker};
+use aum_app::autoupdate::{Answer, Prompt, apply_answer, prompt_needed};
 use aum_app::diagnostics;
 use aum_app::display::LayoutWatch;
 use aum_app::form::{self, Form};
@@ -488,6 +489,7 @@ fn to_slint_form(f: &Form) -> SettingsForm {
         launch_at_login: f.launch_at_login,
         update_check: f.update_check,
         update_beta: f.update_beta,
+        update_auto: f.update_auto,
         widget_visible: f.widget_visible,
         on_top: f.on_top,
         compact: f.compact,
@@ -520,6 +522,7 @@ fn from_slint_form(f: &SettingsForm) -> Form {
         launch_at_login: f.launch_at_login,
         update_check: f.update_check,
         update_beta: f.update_beta,
+        update_auto: f.update_auto,
         widget_visible: f.widget_visible,
         on_top: f.on_top,
         compact: f.compact,
@@ -1011,6 +1014,7 @@ impl App {
         let (status, button) = self.settings_update_ui();
         win.set_update_status(status.into());
         win.set_update_button_text(button.into());
+        win.set_can_self_install(self.can_self_install);
         win.on_update_clicked(|| with_app(App::on_update_clicked));
         win.set_show_wsl(cfg!(windows));
         win.on_changed(|f| {
@@ -1189,8 +1193,12 @@ impl App {
             }
         }
         self.save_settings();
-        if self.settings.update.check_daily != old.update.check_daily {
-            self.schedule_update_checks(self.settings.update.check_daily);
+        if self.settings.update.checks_daily() != old.update.checks_daily() {
+            self.schedule_update_checks(self.settings.update.checks_daily());
+        }
+        // Switched off: the download is no longer wanted. An install in progress is using it.
+        if old.update.auto && !self.settings.update.auto && !self.installing {
+            aum_update::ready::clean(&self.paths.dir.join("updates"), false);
         }
         if self.settings.update.include_beta != old.update.include_beta {
             self.refresh_update_menu();
@@ -1253,7 +1261,7 @@ impl App {
     fn schedule_update_checks(&mut self, soon: bool) {
         self.update_timer.stop();
         self.update_first.stop();
-        if !self.settings.update.check_daily {
+        if !self.settings.update.checks_daily() {
             return;
         }
         self.update_timer
@@ -1274,7 +1282,7 @@ impl App {
     }
 
     fn auto_update_tick(&mut self) {
-        if self.settings.update.check_daily && self.update.is_due(Utc::now()) {
+        if self.settings.update.checks_daily() && self.update.is_due(Utc::now()) {
             self.start_update_check(false);
         }
     }
@@ -1364,33 +1372,44 @@ impl App {
         }
     }
 
-    /// The one-time question. Closing the window counts as "no": it is asked once, never nagged.
+    /// The one-time question. Closing the window counts as "No": it is asked once, never nagged.
     fn maybe_prompt_for_updates(&mut self) {
-        if self.settings.update.prompted || self.prompt_win.is_some() {
+        if self.prompt_win.is_some() {
             return;
         }
+        let Some(prompt) = prompt_needed(&self.settings.update, self.can_self_install) else {
+            return;
+        };
         let Ok(win) = UpdatePromptWindow::new() else {
             return;
         };
-        win.on_answered(|yes| with_app(|a| a.answer_update_prompt(yes)));
+        win.set_offer_automatic(prompt == Prompt::Automatic);
+        win.on_answered(|choice| {
+            let answer = match choice {
+                0 => Answer::Automatic,
+                1 => Answer::TellMe,
+                _ => Answer::No,
+            };
+            with_app(|a| a.answer_update_prompt(answer));
+        });
         win.window().on_close_requested(|| {
-            let _ = slint::invoke_from_event_loop(|| with_app(|a| a.answer_update_prompt(false)));
+            let _ =
+                slint::invoke_from_event_loop(|| with_app(|a| a.answer_update_prompt(Answer::No)));
             slint::CloseRequestResponse::HideWindow
         });
         let _ = win.show();
         self.prompt_win = Some(win);
     }
 
-    fn answer_update_prompt(&mut self, yes: bool) {
+    fn answer_update_prompt(&mut self, answer: Answer) {
         let Some(win) = self.prompt_win.take() else {
             return; // already answered (the close handler runs after a button too)
         };
         let _ = win.hide();
-        self.settings.update.prompted = true;
-        self.settings.update.check_daily = yes;
+        apply_answer(&mut self.settings.update, answer);
         self.save_settings();
         self.refresh_settings_form();
-        self.schedule_update_checks(yes);
+        self.schedule_update_checks(self.settings.update.checks_daily());
     }
 
     /// The tray entry and the Settings button do the same: check, or act on what was found.

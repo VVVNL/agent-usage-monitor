@@ -1,4 +1,4 @@
-import { Switch, ComboBox, Slider, SpinBox, LineEdit, Button, ScrollView, AboutSlint } from "std-widgets.slint";
+import { Switch, CheckBox, ComboBox, Slider, SpinBox, LineEdit, Button, ScrollView, AboutSlint } from "std-widgets.slint";
 
 export struct SettingsForm {
     claude-enabled: bool,
@@ -9,6 +9,7 @@ export struct SettingsForm {
     launch-at-login: bool,
     update-check: bool,
     update-beta: bool,
+    update-auto: bool,
     widget-visible: bool,
     on-top: bool,
     compact: bool,
@@ -61,6 +62,8 @@ export component SettingsWindow inherits Window {
     // What the update check knows, and what the button next to it does (check, or install / open page).
     in property <string> update-status;
     in property <string> update-button-text: "Check now";
+    // False for a copy that cannot replace itself, such as a portable one.
+    in property <bool> can-self-install;
     callback update-clicked();
     callback changed(SettingsForm);
     callback test-notification();
@@ -211,7 +214,19 @@ export component SettingsWindow inherits Window {
                     checked: root.form.update-check;
                     toggled => { root.form.update-check = self.checked; root.changed(root.form); }
                 }
-                Text { text: "Asks GitHub (api.github.com) whether a newer release exists; no usage data is sent. Off by default; \"Check now\" and the tray menu's \"Check for updates\" work either way. A copy installed with the setup program can also install the update when you choose to; nothing is downloaded or run without your click."; font-size: 11px; height: 92px; wrap: word-wrap; opacity: 0.7; }
+                Text { text: "Asks GitHub (api.github.com) whether a newer release exists; no usage data is sent. Off by default; \"Check now\" and the tray menu's \"Check for updates\" work either way."; font-size: 11px; height: 58px; wrap: word-wrap; opacity: 0.7; }
+                CheckBox {
+                    text: "Keep up to date automatically";
+                    enabled: root.can-self-install;
+                    checked: root.form.update-auto;
+                    toggled => { root.form.update-auto = self.checked; root.changed(root.form); }
+                }
+                Text {
+                    text: root.can-self-install
+                        ? "Downloads new versions from GitHub, checks the project's signature, asks before installing, and installs at the next start if you choose Later."
+                        : "This copy cannot replace itself, so it only tells you about new versions.";
+                    font-size: 11px; height: 44px; wrap: word-wrap; opacity: 0.7;
+                }
                 Text { text: root.update-status; font-size: 12px; wrap: word-wrap; accessible-role: text; accessible-label: "Update status: " + root.update-status; }
                 Button { text: root.update-button-text; accessible-label: "Update action"; clicked => { root.update-clicked(); } }
                 Switch {

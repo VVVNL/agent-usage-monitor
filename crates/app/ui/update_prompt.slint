@@ -1,25 +1,42 @@
-// One-time question: may the app check GitHub for new versions? Pure presentation.
+// One-time question: how should the app look after new versions? Pure presentation.
 import { Button } from "std-widgets.slint";
 
 export component UpdatePromptWindow inherits Window {
     title: "Agent Usage Monitor";
     preferred-width: 440px;
-    callback answered(bool);
+    // False for a copy that cannot replace itself: only the daily check is offered.
+    in property <bool> offer-automatic;
+    // 0 = keep up to date automatically, 1 = just tell me, 2 = no.
+    callback answered(int);
 
     VerticalLayout {
         padding: 20px;
         spacing: 12px;
-        Text { text: "Check for new versions?"; font-size: 16px; font-weight: 700; }
+        Text {
+            text: root.offer-automatic ? "Keep Agent Usage Monitor up to date?" : "Check for new versions?";
+            font-size: 16px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
         Text {
             wrap: word-wrap;
             font-size: 12px;
-            text: "Agent Usage Monitor can look on GitHub once a day and tell you when a newer version exists. It only checks: nothing is downloaded or installed, and no usage data leaves your computer. GitHub sees your IP address, like any web request. You can change this any time in Settings.";
+            text: root.offer-automatic
+                ? "Agent Usage Monitor can look on GitHub once a day, download a new version from this project's releases, check the project's signature and ask you before installing it. If you choose Later, it installs at the next start. \"Just tell me\" only checks: nothing is downloaded. No usage data is sent; GitHub sees your IP address, like any web request. You can change this any time in Settings."
+                : "Agent Usage Monitor can look on GitHub once a day and tell you when a newer version exists. It only checks: nothing is downloaded or installed, and no usage data leaves your computer. GitHub sees your IP address, like any web request. You can change this any time in Settings.";
         }
-        HorizontalLayout {
+        if root.offer-automatic: HorizontalLayout {
             spacing: 8px;
             alignment: end;
-            Button { text: "No thanks"; clicked => { root.answered(false); } }
-            Button { text: "Yes, check daily"; primary: true; clicked => { root.answered(true); } }
+            Button { text: "No"; clicked => { root.answered(2); } }
+            Button { text: "Just tell me"; clicked => { root.answered(1); } }
+            Button { text: "Keep up to date automatically"; primary: true; clicked => { root.answered(0); } }
+        }
+        if !root.offer-automatic: HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Button { text: "No thanks"; clicked => { root.answered(2); } }
+            Button { text: "Yes, check daily"; primary: true; clicked => { root.answered(1); } }
         }
     }
 }
