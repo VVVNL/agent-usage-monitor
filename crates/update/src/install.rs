@@ -4,6 +4,7 @@
 //! into a private folder and only returns when the installer is proven to be the published one.
 //! Running it is the app shell's job, after the user said yes. See docs/research/auto-update.md.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,6 +28,8 @@ pub struct InstallPlan {
     pub tag: String,
     pub version: Version,
     pub setup_name: String,
+    /// The checksum list's file name; its signature is the same name plus `.sig`.
+    pub sums_name: &'static str,
     pub setup_url: String,
     pub sums_url: String,
     pub sig_url: String,
@@ -44,6 +47,8 @@ pub enum InstallError {
     Sums(#[from] SumsError),
     #[error("the signed checksum list has no entry for {0}")]
     NoEntry(String),
+    #[error("the signed checksum list names more than one {0}")]
+    Ambiguous(String),
     #[error("a downloaded file is larger than allowed")]
     TooLarge,
     #[error("could not use the download folder: {0}")]
@@ -71,6 +76,28 @@ impl Target {
             None
         }
     }
+
+    /// The release file's name is this prefix, the version, and `setup_suffix`.
+    pub(crate) const SETUP_PREFIX: &'static str = "agent-usage-monitor-";
+
+    pub(crate) fn setup_suffix(self) -> &'static str {
+        match self {
+            Self::WindowsSetup => "-setup.exe",
+            Self::MacDmg => "-macos-universal.dmg",
+        }
+    }
+
+    pub(crate) fn setup_name(self, version: &Version) -> String {
+        format!("{}{version}{}", Self::SETUP_PREFIX, self.setup_suffix())
+    }
+
+    /// The signed checksum list this target's file is in.
+    pub(crate) fn sums_name(self) -> &'static str {
+        match self {
+            Self::WindowsSetup => "SHA256SUMS.txt",
+            Self::MacDmg => "SHA256SUMS-macos.txt",
+        }
+    }
 }
 
 /// Download links built from the repository constant and the version, never taken from the server.
@@ -82,16 +109,8 @@ pub fn plan_for(found: &Available, target: Target) -> Result<InstallPlan, Instal
     // `Available.version` came from `Version::parse(tag)`; parse again so a hand-built value cannot
     // smuggle odd characters into a URL.
     let version = Version::parse(&found.tag).map_err(|_| InstallError::BadVersion)?;
-    let (setup_name, sums_name) = match target {
-        Target::WindowsSetup => (
-            format!("agent-usage-monitor-{version}-setup.exe"),
-            "SHA256SUMS.txt",
-        ),
-        Target::MacDmg => (
-            format!("agent-usage-monitor-{version}-macos-universal.dmg"),
-            "SHA256SUMS-macos.txt",
-        ),
-    };
+    let setup_name = target.setup_name(&version);
+    let sums_name = target.sums_name();
     let base = format!("https://github.com/{REPO}/releases/download/{}", found.tag);
     Ok(InstallPlan {
         setup_url: format!("{base}/{setup_name}"),
@@ -100,6 +119,7 @@ pub fn plan_for(found: &Available, target: Target) -> Result<InstallPlan, Instal
         tag: found.tag.clone(),
         version,
         setup_name,
+        sums_name,
     })
 }
 
@@ -231,14 +251,55 @@ async fn download(
 }
 
 fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, InstallError> {
-    let data = std::fs::read(path).map_err(|e| InstallError::Io(e.to_string()))?;
+    let mut data = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(max + 1).read_to_end(&mut data))
+        .map_err(|e| InstallError::Io(e.to_string()))?;
     if data.len() as u64 > max {
         return Err(InstallError::TooLarge);
     }
     Ok(data)
 }
 
-/// Download and verify. On any failure nothing usable is left in `dir`.
+/// The checksum list in `sums`, once the signature in `sig` proves it is the project's.
+pub(crate) fn signed_list(
+    sums: &Path,
+    sig: &Path,
+    public_key: Option<[u8; 32]>,
+) -> Result<Sums, InstallError> {
+    let sums_bytes = read_limited(sums, MAX_SUMS_BYTES)?;
+    let sig_text = String::from_utf8(read_limited(sig, MAX_SIG_BYTES)?)
+        .map_err(|_| VerifyError::BadSignatureFormat)?;
+    verify::verify_signature(public_key, &sums_bytes, &sig_text)?;
+    Ok(Sums::parse(&String::from_utf8_lossy(&sums_bytes))?)
+}
+
+/// The three files one download consists of.
+struct Files {
+    setup: PathBuf,
+    sums: PathBuf,
+    sig: PathBuf,
+}
+
+impl Files {
+    fn new(dir: &Path, plan: &InstallPlan, suffix: &str) -> Self {
+        Self {
+            setup: dir.join(format!("{}{suffix}", plan.setup_name)),
+            sums: dir.join(format!("{}{suffix}", plan.sums_name)),
+            sig: dir.join(format!("{}.sig{suffix}", plan.sums_name)),
+        }
+    }
+
+    fn remove(&self) {
+        for p in [&self.setup, &self.sums, &self.sig] {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// Download and verify. On success `dir` holds the installer, the signed checksum list and its
+/// signature, so the installer can be proven again later (see `ready`). On any failure none of the
+/// three is left in `dir`.
 ///
 /// Order matters: the signed checksum list is checked first, so an installer is only downloaded for
 /// a release the project's key vouches for.
@@ -250,67 +311,50 @@ pub async fn stage(
     dir: &Path,
 ) -> Result<Staged, InstallError> {
     std::fs::create_dir_all(dir).map_err(|e| InstallError::Io(e.to_string()))?;
-    let sums_part = dir.join("SHA256SUMS.txt.part");
-    let sig_part = dir.join("SHA256SUMS.txt.sig.part");
-    let setup_part = dir.join(format!("{}.part", plan.setup_name));
-    let result = stage_inner(
-        runner,
-        curl,
-        plan,
-        public_key,
-        dir,
-        &sums_part,
-        &sig_part,
-        &setup_part,
-    )
-    .await;
-    for p in [&sums_part, &sig_part, &setup_part] {
-        let _ = std::fs::remove_file(p);
-    }
+    let part = Files::new(dir, plan, ".part");
+    let done = Files::new(dir, plan, "");
+    let result = stage_inner(runner, curl, plan, public_key, &part, &done).await;
+    part.remove();
     if result.is_err() {
-        let _ = std::fs::remove_file(dir.join(&plan.setup_name));
+        done.remove();
     }
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn stage_inner(
     runner: &dyn CommandRunner,
     curl: &Path,
     plan: &InstallPlan,
     public_key: Option<[u8; 32]>,
-    dir: &Path,
-    sums_part: &Path,
-    sig_part: &Path,
-    setup_part: &Path,
+    part: &Files,
+    done: &Files,
 ) -> Result<Staged, InstallError> {
     // Refuse early when there is no key: nothing is downloaded for an update that cannot be proven.
     if public_key.is_none() {
         return Err(VerifyError::NoKey.into());
     }
 
-    download(runner, curl, &plan.sums_url, sums_part, MAX_SUMS_BYTES).await?;
-    download(runner, curl, &plan.sig_url, sig_part, MAX_SIG_BYTES).await?;
-    let sums_bytes = read_limited(sums_part, MAX_SUMS_BYTES)?;
-    let sig_text = String::from_utf8(read_limited(sig_part, MAX_SIG_BYTES)?)
-        .map_err(|_| VerifyError::BadSignatureFormat)?;
-    verify::verify_signature(public_key, &sums_bytes, &sig_text)?;
-
-    let sums = Sums::parse(&String::from_utf8_lossy(&sums_bytes))?;
-    let expected = sums
+    download(runner, curl, &plan.sums_url, &part.sums, MAX_SUMS_BYTES).await?;
+    download(runner, curl, &plan.sig_url, &part.sig, MAX_SIG_BYTES).await?;
+    let expected = signed_list(&part.sums, &part.sig, public_key)?
         .hash_for(&plan.setup_name)
         .ok_or_else(|| InstallError::NoEntry(plan.setup_name.clone()))?;
 
-    download(runner, curl, &plan.setup_url, setup_part, MAX_SETUP_BYTES).await?;
+    download(runner, curl, &plan.setup_url, &part.setup, MAX_SETUP_BYTES).await?;
     let (actual, size) =
-        verify::sha256_file(setup_part).map_err(|e| InstallError::Io(e.to_string()))?;
+        verify::sha256_file(&part.setup).map_err(|e| InstallError::Io(e.to_string()))?;
     if actual != expected {
         return Err(VerifyError::HashMismatch.into());
     }
-    let setup_path = dir.join(&plan.setup_name);
-    std::fs::rename(setup_part, &setup_path).map_err(|e| InstallError::Io(e.to_string()))?;
+    for (from, to) in [
+        (&part.setup, &done.setup),
+        (&part.sig, &done.sig),
+        (&part.sums, &done.sums),
+    ] {
+        std::fs::rename(from, to).map_err(|e| InstallError::Io(e.to_string()))?;
+    }
     Ok(Staged {
-        setup_path,
+        setup_path: done.setup.clone(),
         sha256: actual,
         size,
     })
@@ -813,6 +857,59 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, InstallError::TooLarge);
         assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn stage_keeps_the_signed_list_for_later() {
+        for (w, list_name) in [
+            (world(), "SHA256SUMS.txt"),
+            (mac_world(), "SHA256SUMS-macos.txt"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let key = Some(public(1));
+            stage(&w.curl(), Path::new("curl"), &w.plan, key, dir.path())
+                .await
+                .unwrap();
+            let mut left = leftovers(dir.path());
+            left.sort();
+            let sig_name = format!("{list_name}.sig");
+            assert_eq!(
+                left,
+                [list_name, sig_name.as_str(), w.plan.setup_name.as_str()]
+            );
+            // Byte for byte what was signed, so the signature still holds.
+            let list = std::fs::read(dir.path().join(list_name)).unwrap();
+            let sig = std::fs::read_to_string(dir.path().join(sig_name)).unwrap();
+            assert_eq!(list, w.sums);
+            assert_eq!(verify::verify_signature(key, &list, &sig), Ok(()));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_stage_leaves_no_list_or_installer() {
+        let w = world();
+        let dir = tempfile::tempdir().unwrap();
+        let key = Some(public(1));
+        stage(&w.curl(), Path::new("curl"), &w.plan, key, dir.path())
+            .await
+            .unwrap();
+        // The same release again, but this time the installer is not the published one.
+        let mut curl = w.curl();
+        curl.bodies
+            .insert(w.plan.setup_url.clone(), b"MZ something else".to_vec());
+        let err = stage(&curl, Path::new("curl"), &w.plan, key, dir.path())
+            .await
+            .unwrap_err();
+        assert_eq!(err, InstallError::Verify(VerifyError::HashMismatch));
+        assert_eq!(leftovers(dir.path()), Vec::<String>::new());
+
+        // The files are verified but one cannot be put in place (a folder is in the way).
+        std::fs::create_dir(dir.path().join("SHA256SUMS.txt.sig")).unwrap();
+        let err = stage(&w.curl(), Path::new("curl"), &w.plan, key, dir.path())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, InstallError::Io(_)), "{err:?}");
+        assert_eq!(leftovers(dir.path()), ["SHA256SUMS.txt.sig"]);
     }
 
     #[test]

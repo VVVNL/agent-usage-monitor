@@ -2,14 +2,15 @@
 //!
 //! `check` finds out whether GitHub lists a newer release of this program than the one running, and
 //! remembers the answer. `install` downloads and verifies an update (a signed checksum list, then the
-//! file's SHA-256) and `macos` carries the helper that replaces the macOS app; nothing is run until the
-//! app shell has the user's confirmation. Everything except the actual `curl` call is pure and
-//! unit-tested; see
+//! file's SHA-256), `ready` keeps a verified download across restarts and proves it again from disk, and
+//! `macos` carries the helper that replaces the macOS app; nothing is run until the app shell has the
+//! user's confirmation. Everything except the actual `curl` call is pure and unit-tested; see
 //! docs/research/auto-update.md for the design and docs/PRIVACY.md for what leaves the computer.
 
 pub mod fetch;
 pub mod install;
 pub mod macos;
+pub mod ready;
 pub mod release;
 pub mod state;
 pub mod sums;
@@ -26,6 +27,7 @@ pub use fetch::{FetchError, REPO};
 pub use install::{
     Action, InstallError, InstallPlan, Staged, Target, action, plan, plan_for, same_dir, stage,
 };
+pub use ready::Ready;
 pub use release::SeenRelease;
 pub use state::{Available, UpdateState, release_page};
 pub use version::Version;

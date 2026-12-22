@@ -1,0 +1,389 @@
+//! A verified download kept on disk until it is installed, possibly after a restart.
+//!
+//! Under the app's `updates/` folder, `incoming` is where a download is being made and `ready` holds
+//! one that passed every check: the installer (or disk image), the signed checksum list and its
+//! signature. Nothing remembered in memory or in a state file is trusted later: `load` proves the
+//! files again from the signature up, and takes the version from the signed list.
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use crate::install::{InstallError, MAX_SETUP_BYTES, Staged, Target, signed_list};
+use crate::sums::Sums;
+use crate::verify::{self, VerifyError};
+use crate::version::Version;
+
+/// Folder under `updates/` that a download is made in.
+pub const INCOMING: &str = "incoming";
+/// Folder under `updates/` that holds a complete, verified download.
+pub const READY: &str = "ready";
+
+/// A download that was proven again from disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ready {
+    /// From the file name in the signed list, never from a state file.
+    pub version: Version,
+    pub staged: Staged,
+}
+
+/// Make the finished download in `incoming` the ready one, replacing an older one.
+///
+/// If this is interrupted, or fails part-way, the older download may be gone or incomplete. That
+/// is safe: `load` refuses anything incomplete and the update is downloaded again.
+pub fn promote(updates: &Path) -> std::io::Result<()> {
+    let (incoming, ready) = (updates.join(INCOMING), updates.join(READY));
+    // Before touching the older download, make sure there is something to replace it with.
+    if !std::fs::symlink_metadata(&incoming)?.is_dir() {
+        return Err(ErrorKind::NotADirectory.into());
+    }
+    match std::fs::remove_dir_all(&ready) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::rename(incoming, ready)
+}
+
+/// The downloaded update, if there is one newer than `current`, proven again from disk: the list's
+/// signature first, then the installer's SHA-256 against that list.
+///
+/// `Ok(None)` means there is nothing to install. An error means the files must not be used and
+/// should be deleted.
+pub fn load(
+    updates: &Path,
+    target: Target,
+    current: &Version,
+    key: Option<[u8; 32]>,
+) -> Result<Option<Ready>, InstallError> {
+    let io = |e: std::io::Error| InstallError::Io(e.to_string());
+    let dir = updates.join(READY);
+    let sums_path = dir.join(target.sums_name());
+    match std::fs::symlink_metadata(&sums_path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        other => other.map_err(io)?,
+    };
+    let sig_path = dir.join(format!("{}.sig", target.sums_name()));
+    let sums = signed_list(&sums_path, &sig_path, key)?;
+
+    let (name, version) = listed_installer(&sums, target)?;
+    if version <= *current {
+        return Ok(None);
+    }
+    let expected = sums
+        .hash_for(&name)
+        .ok_or_else(|| InstallError::NoEntry(name.clone()))?;
+
+    let setup_path = dir.join(name);
+    // The limit `stage` applies, so an absurdly large file cannot hold up the start.
+    if std::fs::metadata(&setup_path).map_err(io)?.len() > MAX_SETUP_BYTES {
+        return Err(InstallError::TooLarge);
+    }
+    let (sha256, size) = verify::sha256_file(&setup_path).map_err(io)?;
+    if sha256 != expected {
+        return Err(VerifyError::HashMismatch.into());
+    }
+    Ok(Some(Ready {
+        version,
+        staged: Staged {
+            setup_path,
+            sha256,
+            size,
+        },
+    }))
+}
+
+/// The one file in the list that `target` installs, and the version its name carries.
+fn listed_installer(sums: &Sums, target: Target) -> Result<(String, Version), InstallError> {
+    let mut found = sums.names().filter_map(|name| {
+        let version = name
+            .strip_prefix(Target::SETUP_PREFIX)?
+            .strip_suffix(target.setup_suffix())?;
+        let version = Version::parse(version).ok()?;
+        // Only the exact name a release uses, not another spelling such as `v1.2.3`.
+        (target.setup_name(&version) == name).then(|| (name.to_owned(), version))
+    });
+    let pattern = || format!("{}*{}", Target::SETUP_PREFIX, target.setup_suffix());
+    let first = found
+        .next()
+        .ok_or_else(|| InstallError::NoEntry(pattern()))?;
+    if found.next().is_some() {
+        return Err(InstallError::Ambiguous(pattern()));
+    }
+    Ok(first)
+}
+
+/// Remove everything in `updates` except, if `keep_ready`, the ready download. Best effort: what
+/// cannot be removed now is tried again next time. Links are removed, never followed.
+pub fn clean(updates: &Path, keep_ready: bool) {
+    let Ok(entries) = std::fs::read_dir(updates) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if keep_ready && entry.file_name() == READY {
+            continue;
+        }
+        let path = entry.path();
+        let _ = if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            std::fs::remove_dir_all(path)
+        } else {
+            // On Windows a link to a folder is removed as a folder.
+            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::verify::testkeys::{public, sign_b64};
+
+    const WIN: Target = Target::WindowsSetup;
+    const BODY: &[u8] = b"MZ pretend installer bytes";
+
+    fn v(text: &str) -> Version {
+        Version::parse(text).unwrap()
+    }
+
+    fn line(name: &str, body: &[u8]) -> String {
+        let hash: String = verify::sha256_bytes(body)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("{hash}  {name}\r\n")
+    }
+
+    /// A folder as `stage` leaves it, with a list signed by test key 1.
+    fn put_list(dir: &Path, list_name: &str, list: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(list_name), list).unwrap();
+        std::fs::write(
+            dir.join(format!("{list_name}.sig")),
+            sign_b64(1, list.as_bytes()),
+        )
+        .unwrap();
+    }
+
+    /// A Windows download of `version` in `updates/<folder>`; returns the installer's path.
+    fn put(updates: &Path, folder: &str, version: &str) -> PathBuf {
+        let dir = updates.join(folder);
+        let name = format!("agent-usage-monitor-{version}-setup.exe");
+        let list = line(&name, BODY)
+            + &line(
+                &format!("agent-usage-monitor-{version}-windows-x64-portable.zip"),
+                b"zip",
+            );
+        put_list(&dir, "SHA256SUMS.txt", &list);
+        std::fs::write(dir.join(&name), BODY).unwrap();
+        dir.join(name)
+    }
+
+    fn load_win(updates: &Path) -> Result<Option<Ready>, InstallError> {
+        load(updates, WIN, &v("0.11.18"), Some(public(1)))
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_staged_update_loads_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = put(tmp.path(), READY, "0.12.0");
+        let ready = load_win(tmp.path()).unwrap().expect("a ready update");
+        assert_eq!(ready.version, v("0.12.0"));
+        assert_eq!(
+            ready.staged,
+            Staged {
+                setup_path: setup,
+                sha256: verify::sha256_bytes(BODY),
+                size: BODY.len() as u64,
+            }
+        );
+        assert_eq!(crate::install::recheck(&ready.staged), Ok(()));
+    }
+
+    #[test]
+    fn the_macos_disk_image_loads_from_its_own_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(READY);
+        let name = "agent-usage-monitor-0.12.0-beta.2-macos-universal.dmg";
+        put_list(&dir, "SHA256SUMS-macos.txt", &line(name, b"image"));
+        std::fs::write(dir.join(name), b"image").unwrap();
+        let key = Some(public(1));
+        let ready = load(tmp.path(), Target::MacDmg, &v("0.11.18"), key)
+            .unwrap()
+            .expect("a ready update");
+        assert_eq!(ready.version, v("0.12.0-beta.2"));
+        assert_eq!(ready.staged.setup_path, dir.join(name));
+    }
+
+    #[test]
+    fn a_changed_installer_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = put(tmp.path(), READY, "0.12.0");
+        std::fs::write(setup, b"MZ something else entirely").unwrap();
+        assert_eq!(
+            load_win(tmp.path()),
+            Err(InstallError::Verify(VerifyError::HashMismatch))
+        );
+    }
+
+    #[test]
+    fn a_missing_installer_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::remove_file(put(tmp.path(), READY, "0.12.0")).unwrap();
+        assert!(matches!(load_win(tmp.path()), Err(InstallError::Io(_))));
+    }
+
+    #[test]
+    fn an_oversized_installer_is_refused_without_reading_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = put(tmp.path(), READY, "0.12.0");
+        let file = std::fs::File::create(setup).unwrap();
+        file.set_len(MAX_SETUP_BYTES + 1).unwrap();
+        assert_eq!(load_win(tmp.path()), Err(InstallError::TooLarge));
+    }
+
+    #[test]
+    fn a_changed_list_is_refused() {
+        // The installer and the list are swapped together, so only the signature gives it away.
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = put(tmp.path(), READY, "0.12.0");
+        let evil = b"MZ evil";
+        std::fs::write(&setup, evil).unwrap();
+        let list = line("agent-usage-monitor-0.12.0-setup.exe", evil);
+        let list_path = tmp.path().join(READY).join("SHA256SUMS.txt");
+        std::fs::write(&list_path, &list).unwrap();
+        assert_eq!(
+            load_win(tmp.path()),
+            Err(InstallError::Verify(VerifyError::BadSignature))
+        );
+        // Signed, but by somebody else's key.
+        let sig_path = tmp.path().join(READY).join("SHA256SUMS.txt.sig");
+        std::fs::write(&sig_path, sign_b64(2, list.as_bytes())).unwrap();
+        assert_eq!(
+            load_win(tmp.path()),
+            Err(InstallError::Verify(VerifyError::BadSignature))
+        );
+        // No signature at all.
+        std::fs::remove_file(sig_path).unwrap();
+        assert!(matches!(load_win(tmp.path()), Err(InstallError::Io(_))));
+    }
+
+    #[test]
+    fn no_key_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        assert_eq!(
+            load(tmp.path(), WIN, &v("0.11.18"), None),
+            Err(InstallError::Verify(VerifyError::NoKey))
+        );
+    }
+
+    #[test]
+    fn an_older_or_equal_version_is_ignored() {
+        for version in ["0.11.17", "0.11.18", "0.11.18-beta.1"] {
+            let tmp = tempfile::tempdir().unwrap();
+            put(tmp.path(), READY, version);
+            assert_eq!(load_win(tmp.path()), Ok(None), "{version}");
+        }
+    }
+
+    #[test]
+    fn a_signed_list_must_name_exactly_one_installer_for_this_system() {
+        let one = line("agent-usage-monitor-0.12.0-setup.exe", BODY);
+        let two = line("agent-usage-monitor-0.13.0-setup.exe", BODY);
+        let none = line("agent-usage-monitor-0.12.0-macos-universal.dmg", BODY)
+            + &line("agent-usage-monitor-latest-setup.exe", BODY)
+            + &line("agent-usage-monitor-v0.12.0-setup.exe", BODY)
+            + &line("other-0.12.0-setup.exe", BODY);
+        let load_list = |list: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            put(tmp.path(), READY, "0.12.0");
+            put_list(&tmp.path().join(READY), "SHA256SUMS.txt", list);
+            load_win(tmp.path())
+        };
+        assert!(matches!(
+            load_list(&(one + &two)),
+            Err(InstallError::Ambiguous(_))
+        ));
+        assert!(matches!(load_list(&none), Err(InstallError::NoEntry(_))));
+        assert!(matches!(load_list(""), Err(InstallError::NoEntry(_))));
+    }
+
+    #[test]
+    fn nothing_downloaded_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(load_win(&tmp.path().join("updates")), Ok(None));
+        assert_eq!(load_win(tmp.path()), Ok(None), "no ready folder");
+        std::fs::create_dir(tmp.path().join(READY)).unwrap();
+        assert_eq!(load_win(tmp.path()), Ok(None), "no list");
+        // A download that was never promoted does not count.
+        put(tmp.path(), INCOMING, "0.12.0");
+        assert_eq!(load_win(tmp.path()), Ok(None), "only incoming");
+    }
+
+    #[test]
+    fn clean_keeps_only_the_ready_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        put(tmp.path(), INCOMING, "0.13.0");
+        std::fs::write(tmp.path().join("swap.sh"), b"x").unwrap();
+        clean(tmp.path(), true);
+        assert_eq!(names(tmp.path()), [READY]);
+        assert!(load_win(tmp.path()).unwrap().is_some(), "still usable");
+
+        std::fs::write(tmp.path().join("swap.sh"), b"x").unwrap();
+        clean(tmp.path(), false);
+        assert!(names(tmp.path()).is_empty());
+        clean(&tmp.path().join("missing"), false); // nothing to do, no panic
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clean_removes_a_link_but_not_what_it_points_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("precious"), b"x").unwrap();
+        std::os::unix::fs::symlink(outside.path(), tmp.path().join("link")).unwrap();
+        clean(tmp.path(), true);
+        assert!(names(tmp.path()).is_empty());
+        assert!(outside.path().join("precious").exists());
+    }
+
+    #[test]
+    fn promote_replaces_the_older_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), INCOMING, "0.12.0");
+        promote(tmp.path()).unwrap();
+        assert_eq!(names(tmp.path()), [READY], "works without an older one");
+
+        put(tmp.path(), INCOMING, "0.13.0");
+        promote(tmp.path()).unwrap();
+        assert_eq!(names(tmp.path()), [READY]);
+        assert_eq!(
+            names(&tmp.path().join(READY)),
+            [
+                "SHA256SUMS.txt",
+                "SHA256SUMS.txt.sig",
+                "agent-usage-monitor-0.13.0-setup.exe"
+            ],
+            "nothing of the older download is mixed in"
+        );
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
+    }
+
+    #[test]
+    fn promote_without_a_new_download_keeps_the_old_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        assert!(promote(tmp.path()).is_err());
+        assert!(load_win(tmp.path()).unwrap().is_some());
+    }
+}

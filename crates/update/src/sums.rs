@@ -58,6 +58,11 @@ impl Sums {
         Ok(Self { entries })
     }
 
+    /// Every file name in the list, in its order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|(n, _)| n.as_str())
+    }
+
     pub fn hash_for(&self, name: &str) -> Option<[u8; 32]> {
         self.entries
             .iter()
@@ -88,6 +93,13 @@ mod tests {
             [0xff; 32]
         );
         assert_eq!(s.hash_for("missing.exe"), None);
+        assert_eq!(
+            s.names().collect::<Vec<_>>(),
+            [
+                "agent-usage-monitor-0.11.2-setup.exe",
+                "agent-usage-monitor-0.11.2-windows-x64-portable.zip"
+            ]
+        );
         assert!(Sums::parse(&text.replace("\r\n", "\n")).is_ok());
         assert!(Sums::parse("").unwrap().hash_for("x").is_none());
     }
