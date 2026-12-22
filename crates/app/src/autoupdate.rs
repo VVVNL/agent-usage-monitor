@@ -1,5 +1,5 @@
 //! When to download, ask about and install updates by itself. Pure decisions over the settings, what
-//! updating remembers and what has been downloaded; `shell.rs` acts on the answers.
+//! updating remembers and what has been downloaded, for the app shell to act on.
 
 use aum_store::UpdateSettings;
 use aum_update::{UpdateState, Version};
@@ -26,23 +26,33 @@ pub fn at_start(
     state: &UpdateState,
     current: &Version,
 ) -> StartPlan {
-    let attempted = attempted_version(state);
+    let attempted = parsed(&state.attempted);
+    let unwanted_beta = !s.include_beta && ready.is_some_and(|ready| is_beta(ready, state));
     StartPlan {
         install: s.auto
             && can_install
-            && ready.is_some_and(|ready| {
-                ready > current
-                    && attempted.as_ref() != Some(ready)
-                    && (s.include_beta || !ready.is_prerelease())
-            }),
-        discard: !s.auto || ready.is_some_and(|ready| ready <= current),
-        tell_failed: attempted.is_some_and(|tried| tried > *current)
-            && state.failure_told != state.attempted,
+            && !unwanted_beta
+            && ready.is_some_and(|ready| ready > current && attempted.as_ref() != Some(ready)),
+        // A beta no longer wanted would also stop an older stable release being downloaded.
+        discard: !s.auto || unwanted_beta || ready.is_some_and(|ready| ready <= current),
+        tell_failed: attempted
+            .is_some_and(|tried| tried > *current && parsed(&state.failure_told) != Some(tried)),
     }
 }
 
-fn attempted_version(state: &UpdateState) -> Option<Version> {
-    Version::parse(state.attempted.as_deref()?).ok()
+/// A remembered version; text that is not one counts as none.
+fn parsed(text: &Option<String>) -> Option<Version> {
+    Version::parse(text.as_deref()?).ok()
+}
+
+/// A beta by the same test as [`UpdateState::available`]: flagged as a pre-release on GitHub, or
+/// named as one. A release no longer remembered can only be judged by its name.
+fn is_beta(version: &Version, state: &UpdateState) -> bool {
+    version.is_prerelease()
+        || state
+            .releases
+            .iter()
+            .any(|r| r.prerelease && Version::parse(&r.tag).is_ok_and(|v| v == *version))
 }
 
 /// Whether to download `available`, which must come from [`UpdateState::available`] and so is already
@@ -68,11 +78,7 @@ pub fn keep_download(s: &UpdateSettings) -> bool {
 
 /// Whether to say that `ready` can be installed; each version is announced once.
 pub fn should_announce_ready(state: &UpdateState, ready: &Version) -> bool {
-    let announced = state.ready_announced.as_deref();
-    announced
-        .and_then(|text| Version::parse(text).ok())
-        .as_ref()
-        != Some(ready)
+    parsed(&state.ready_announced).as_ref() != Some(ready)
 }
 
 /// Which one-time question to ask.
@@ -168,6 +174,48 @@ mod tests {
         assert!(start(&s, "0.12.0", &state).install);
     }
 
+    /// What a check remembers for a release, as `Version::parse` reads `tag`.
+    fn seen(tag: &str, prerelease: bool) -> UpdateState {
+        UpdateState {
+            releases: vec![aum_update::SeenRelease {
+                tag: tag.into(),
+                prerelease,
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_release_flagged_as_a_pre_release_is_a_beta_without_a_suffix() {
+        let flagged = seen("v0.12.0", true);
+        let mut s = auto();
+        assert!(start(&s, "0.12.0", &flagged).install);
+        s.include_beta = false;
+        assert!(!start(&s, "0.12.0", &flagged).install);
+        assert!(start(&s, "0.12.0", &seen("v0.12.0", false)).install);
+        assert!(
+            start(&s, "0.12.0", &seen("v0.13.0", true)).install,
+            "another release"
+        );
+        assert!(
+            !start(&s, "0.12.0-beta.1", &seen("v0.12.0-beta.1", false)).install,
+            "the suffix alone is enough"
+        );
+    }
+
+    #[test]
+    fn a_downloaded_beta_is_discarded_once_betas_are_off_so_it_blocks_nothing() {
+        let mut s = auto();
+        let none = UpdateState::default();
+        let flagged = seen("v0.13.0", true);
+        assert!(!start(&s, "0.13.0-beta.1", &none).discard);
+        assert!(!start(&s, "0.13.0", &flagged).discard);
+        s.include_beta = false;
+        assert!(start(&s, "0.13.0-beta.1", &none).discard);
+        assert!(start(&s, "0.13.0", &flagged).discard);
+        assert!(!start(&s, "0.13.0", &none).discard);
+    }
+
     #[test]
     fn a_download_is_discarded_when_off_or_no_longer_newer() {
         let state = UpdateState::default();
@@ -192,6 +240,11 @@ mod tests {
         );
         state.failure_told = Some("0.12.0".into());
         assert!(!start(&auto(), "0.12.0", &state).tell_failed);
+        state.failure_told = Some("v0.12.0".into());
+        assert!(
+            !start(&auto(), "0.12.0", &state).tell_failed,
+            "the same version written differently"
+        );
         state.attempted = Some("0.13.0".into());
         assert!(
             start(&auto(), "0.13.0", &state).tell_failed,
