@@ -14,8 +14,8 @@ Agent Usage Monitor is local-first and read-only.
   running distribution, `wsl.exe -d <name> --exec sh -c <fixed script> sh <path>` where the script is a
   constant that only looks for `claude` and runs `claude agents --json`. Nothing you type is
   interpolated into it.
-- macOS only: `osascript` to show a notification, and `open` to open the settings folder. Only after you
-  confirm an update (see below) the update helper also runs `/bin/sh`, `hdiutil`, `ditto`, `codesign`,
+- macOS only: `osascript` to show a notification, and `open` to open the settings folder. Only when an update is
+  installed (after you confirm it, or at start with automatic updates on; see below) the update helper also runs `/bin/sh`, `hdiutil`, `ditto`, `codesign`,
   `defaults`, `shasum` and `open`.
 
 **What it reads.** The limit lines of `/usage` and, from `auth status`, only `loggedIn`,
@@ -98,7 +98,8 @@ even with the daily check off.
   else. Anything unexpected is rejected.
 - **What is stored:** `update.json` in the settings folder (time of the last check, an ETag so the next
   question can be answered "unchanged", the tags seen, the last error). Delete it any time.
-- **What it does with a newer version:** shows "Update available: X" in the tray menu and one notification.
+- **What it does with a newer version:** shows "Update available: X" in the tray menu and one notification (with automatic updates on, automatic
+  checks show no notification; the "ready" window replaces it).
   Choosing it opens the release page in your browser, **except** on a Windows copy installed with the setup
   program or a macOS app in a writable folder (see below). The check itself never downloads, installs or runs anything; only **Keep up to date automatically**
   (off by default) adds an automatic download, described below.
@@ -121,7 +122,9 @@ and only from `github.com` and GitHub's own download hosts over HTTPS:
 The downloads go to `updates\` (macOS: `updates/`) in the settings folder. A verified download is kept there, with
 its signed checksum list and signature, until it is installed, so the signature and hash can be checked again
 right before it runs. Closing the window while it downloads cancels the install (with automatic updates on, the
-download is kept for later). The portable zip only opens the release page. Nothing about your usage is sent.
+download is kept for later). If another program (such as a virus scanner) holds the new file, the app retries
+for a few seconds; with automatic updates on, a verified download that still cannot be moved into place is
+kept in `updates/incoming` and tried again later. The portable zip only opens the release page. Nothing about your usage is sent.
 
 **macOS** works the same way with its own files: `SHA256SUMS-macos.txt` and `SHA256SUMS-macos.txt.sig`, then
 the universal `.dmg`. After you confirm, the app quits and a small helper script (`updates/swap.sh`, written
@@ -136,7 +139,8 @@ app checks daily, downloads a newer version by itself, shows "Version X is ready
 **Later**, and installs a download still waiting when the app next starts (usually your next sign-in), after
 verifying it again. It never installs while running without your click. A version whose install did not take
 effect is not tried again by itself. Turning the setting off deletes the download. Portable and other copies that
-cannot replace themselves are not offered it.
+cannot replace themselves are not offered it. A downloaded release that is later withdrawn from GitHub is
+deleted after the next successful check.
 
 - Frequency: at most once every 24 hours, plus your own clicks (at most one request a minute). Installing
   an update makes three more requests (two small files and the installer), only when you ask, or automatically once per new version with automatic updates on (a failed download is

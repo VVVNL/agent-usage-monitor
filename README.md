@@ -69,7 +69,7 @@ The app can tell you when a newer version exists. It is **off until you say yes*
 seconds after the first start; Settings > Updates changes it). Once a day it asks GitHub for the list of
 releases through the system's `curl`; the tray menu's "Check for updates…" and Settings > Updates > "Check now"
 ask on demand. When a newer version exists the menu shows "Update available: X" and you get one
-notification. "Include beta versions" is on while every 0.x release is a pre-release.
+notification (not for automatic checks while automatic updates are on). "Include beta versions" is on while every 0.x release is a pre-release.
 
 **Keep up to date automatically** (off by default; asked once, or Settings > Updates) goes further on copies that
 can replace themselves: a new version is downloaded and verified in the background, then the app asks

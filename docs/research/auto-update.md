@@ -1,5 +1,8 @@
 # Study: auto-update without an update server
 
+Since D-013 (2026-12-22) an opt-in setting also downloads without a click and installs at the next start; see
+[the design](../superpowers/specs/2026-12-22-auto-update-design.md). The rest of this study predates it.
+
 Status: **stage 1 (notify only) is built; stage 2 for Windows is built; macOS self-update is built (2026-12-04)** (see CHANGELOG,
 docs/PRIVACY.md and the sections "Stage 2 as built" and "macOS self-update as built" below); the portable zip stays notify-only. Decisions taken 2026-11-25: stage 1 go, automatic check off until enabled and asked once, channel
 default `beta`, transport `curl`. Split out of the former signing-and-updates study on

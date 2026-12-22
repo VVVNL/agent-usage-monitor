@@ -104,4 +104,7 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   start if the record cannot be written, so a bad release cannot loop. A release is a beta if GitHub flags it or
   its name does. A failed download waits for the next daily check. With the setting on, automatic checks no longer
   show the "available" notification: the "ready" window is the announcement, so a download that keeps failing
-  shows only in the tray menu and Settings. Design: docs/superpowers/specs/2026-12-22-auto-update-design.md.
+  shows only in the tray menu and Settings. A downloaded version that a later successful check no longer offers
+  is deleted, so withdrawing a bad release stops it (limitation: with betas off, five newer betas would push the
+  stable release off the list the app keeps, with the same effect). Folder renames are retried, because a virus
+  scanner can hold a new installer briefly. Design: docs/superpowers/specs/2026-12-22-auto-update-design.md.

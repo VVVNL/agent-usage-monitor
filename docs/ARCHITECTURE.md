@@ -20,8 +20,8 @@ crates/
               checksum list + SHA-256, Ed25519; `ready.rs` keeps a verified download on disk and proves it again before use (the
               app's `autoupdate.rs` decides when to download, ask and install); on macOS
               also `macos.rs` and `macos/swap.sh`, the helper that replaces the app bundle after the app quits. The pure
-              logic is tested with a scripted `curl`, the helper with stand-in tools; the shell only runs either after
-              the user confirms
+              logic is tested with a scripted `curl`, the helper with stand-in tools; the shell runs either only after
+              the user confirms, or at start when automatic updates are on
   cli         `aum`, a headless runner
 ```
 

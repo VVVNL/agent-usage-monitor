@@ -118,8 +118,9 @@ installed and 0.11.4 published: run the setup of the older one, turn on Settings
 Install, and confirm the new version is running (`Settings` shows it) and `updates\` is gone.
 **Automatic updates** need the same two releases, with the older one containing the feature: install it, switch on
 "Keep up to date automatically", wait for "Version X is ready", choose Later, quit and start the app again, and
-confirm the new version is running, `updates\` holds nothing and `diagnostics.log` shows no refusal. Also cancel
-the installer window once and confirm the next start reports it and does not retry.
+confirm the new version is running, `updates\` holds nothing (it may only empty at the following start) and `diagnostics.log` shows no refusal. Also cancel
+the installer window once and confirm the next start reports it and does not retry. Run the manual test too
+(setting off): every copy's install path changed with this feature.
 On macOS: put the older app in `/Applications`, turn on Settings > Updates, choose "Check for updates…" >
 "install…", and confirm the new version starts, the menu bar item returns and `updates/` in the settings
 folder is gone (see the README pending item for what else to look at).

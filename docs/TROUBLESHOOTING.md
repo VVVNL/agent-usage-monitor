@@ -66,9 +66,10 @@ To see what a failing start says, run the app from Terminal:
   address (60 an hour, shared by everyone behind one router). It tries again within a day; wait and retry.
 - **"curl is not available"**: the check uses the system's `curl` (Windows 10 version 1803 and later, macOS).
   Without it the check is unavailable; look for new versions on the releases page instead.
-- **No question appeared / want it again**: the question is asked once. Use Settings > Updates, or the tray
-  menu's "Check for updates…". To be asked again, quit the app and remove `"prompted"` from the `update`
-  section of `settings.json`.
+- **No question appeared / want it again**: each question is asked once. Use Settings > Updates, or the tray
+  menu's "Check for updates…". To be asked again, quit the app and remove `"prompted"` (copies that cannot
+  update themselves) or `"auto_prompted"` (copies that can, with `"auto"` not `true`) from the `update` section of
+  `settings.json`.
 - Every failure is written to `diagnostics.log` ("update check failed: …"); `update.json` holds the last one.
 
 ### Installing an update (Windows and macOS)
@@ -98,7 +99,9 @@ not a verified, still wanted download is deleted.
 - **Nothing is running after sign-in (Windows)**: if the installer was cancelled or failed during an install at
   start, the old version is not restarted. Start the app from the Start menu; it will say what happened.
 - **A new version never becomes "ready"**: downloads that fail are only logged (`diagnostics.log`) and retried at
-  the next daily check. "Check for updates…" tries at once.
+  the next daily check. To try at once, choose "Update available: X — install…" in the tray menu, or restart the app.
+- **"could not keep the download"**: another program, often a virus scanner, was holding the new installer. The
+  app retries for a few seconds; with automatic updates on it keeps the download and tries again later.
 - **A portable copy sharing the same settings folder** removes the installed copy's download when it starts; the
   installed copy downloads it again.
 
