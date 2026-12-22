@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use aum_app::activity::{self, ActivityView, Tracker};
 use aum_app::autoupdate::{
-    Answer, Prompt, StartPlan, apply_answer, at_start, keep_download, offered, prompt_needed,
-    should_announce_ready, should_download, update_menu_text,
+    Answer, DownloadTries, InstallStep, Prompt, StartPlan, apply_answer, at_start, check_answer,
+    go_ahead_unrecorded, install_step, keep_download, offered, prompt_needed,
+    should_announce_ready, should_download, should_tell_found, update_menu_text, window_version,
 };
 use aum_app::diagnostics;
 use aum_app::display::LayoutWatch;
@@ -564,6 +565,8 @@ struct App {
     /// app in a writable folder (see `detect_can_self_install`).
     can_self_install: bool,
     install_win: Option<UpdateInstallWindow>,
+    /// The version `install_win` offers to install, while it asks: what "Install now" installs.
+    window_offer: Option<Version>,
     /// The user is waiting for an install (possibly for its download), or it was handed over.
     installing: bool,
     /// The installer (Windows) or the swap helper (macOS) was started from `updates/`: the app is
@@ -573,6 +576,7 @@ struct App {
     install_version: Option<Version>,
     /// The version being downloaded into `updates/incoming`, for the user or in the background.
     downloading: Option<Version>,
+    download_tries: DownloadTries,
     /// The downloaded update, verified and kept in `updates/ready`.
     ready: Option<Ready>,
     /// The last error logged per provider, so each new message is written to `diagnostics.log` once.
@@ -1355,8 +1359,15 @@ impl App {
         if let Some(e) = &report.error {
             diag(&format!("update check failed: {e}"));
         }
+        self.download_tries.checked();
         let announce = match &report.available {
-            Some(a) => manual || self.update.announced.as_deref() != Some(a.tag.as_str()),
+            Some(a) => should_tell_found(
+                &self.settings.update,
+                self.installs_updates(),
+                &self.update,
+                &a.tag,
+                manual,
+            ),
             None => manual,
         };
         if let Some(a) = &report.available
@@ -1366,6 +1377,7 @@ impl App {
         }
         self.update.save(&self.paths);
         self.refresh_update_ui();
+        self.refresh_install_window();
         if announce {
             self.tell_update_result(report);
         }
@@ -1373,14 +1385,12 @@ impl App {
     }
 
     fn tell_update_result(&self, report: &aum_update::Report) {
-        let msg = match (&report.available, &report.error) {
-            (Some(a), _) => format!(
-                "Version {} is available. Choose \"Update available\" in the tray menu.",
-                a.version
-            ),
-            (None, Some(e)) => format!("Couldn't check for updates: {e}."),
-            (None, None) => format!("You're up to date (version {}).", current_version()),
-        };
+        let msg = check_answer(
+            report.available.as_ref().map(|a| &a.version),
+            report.error.as_deref(),
+            update_action(self.can_self_install),
+            &current_version(),
+        );
         std::thread::spawn(move || {
             if let Err(e) = aum_platform::toast("Agent Usage Monitor", &msg) {
                 diag(&format!("update toast failed: {e}"));
@@ -1504,10 +1514,14 @@ impl App {
             self.drop_ready();
         }
         self.refresh_update_ui();
+        self.refresh_install_window();
     }
 
     fn drop_ready(&mut self) {
         self.ready = None;
+        if self.downloading.is_some() {
+            self.download_tries.discarded(); // its files go as well
+        }
         ready::clean(&self.updates_dir(), false);
     }
 
@@ -1522,8 +1536,10 @@ impl App {
             self.installing || self.downloading.is_some(),
             Some(&found.version),
             self.ready_version(),
+            self.download_tries.failed(),
         ) && let Err(e) = self.start_download(&found)
         {
+            self.download_tries.finished(&found.version, false);
             diag(&format!("update download: {e}"));
         }
     }
@@ -1568,10 +1584,14 @@ impl App {
             diag(&format!("update download failed: {e}"));
         }
         ready::clean(&self.updates_dir(), self.ready.is_some());
+        let again = version
+            .as_ref()
+            .is_some_and(|v| self.download_tries.finished(v, result.is_ok()));
 
         if self.installing {
             // The user is waiting, for this version or for another that could not start before it.
             match result {
+                _ if again => self.continue_install(),
                 Err(e) if asked_for => self.install_failed(&e),
                 _ if asked_for && self.ready_version() != self.install_version.as_ref() => {
                     self.install_failed("the downloaded file is not the expected version");
@@ -1588,6 +1608,9 @@ impl App {
             self.update.ready_announced = Some(version.to_string());
             self.update.save(&self.paths);
             self.open_install_window(&version);
+        }
+        if again {
+            self.maybe_download();
         }
     }
 
@@ -1623,11 +1646,40 @@ impl App {
             });
             self.install_win = Some(win);
         }
-        let Some(win) = &self.install_win else {
-            return;
-        };
         if !self.installing {
             // Also when it was open already: it may have been about an older version.
+            self.fill_install_window(version);
+        }
+        if let Some(win) = &self.install_win {
+            let _ = win.show();
+        }
+    }
+
+    /// Keep a window that is waiting for an answer in step with what can be installed.
+    fn refresh_install_window(&mut self) {
+        if self.installing {
+            return;
+        }
+        let Some(shown) = self.window_offer.clone() else {
+            return;
+        };
+        let found = self.available();
+        let version = window_version(
+            &shown,
+            found.as_ref().map(|a| &a.version),
+            self.ready_version(),
+        )
+        .cloned();
+        match version {
+            Some(version) => self.fill_install_window(&version),
+            None => self.close_install_window(),
+        }
+    }
+
+    /// Make the window ask about `version`, and "Install now" install exactly that one.
+    fn fill_install_window(&mut self, version: &Version) {
+        self.window_offer = Some(version.clone());
+        if let Some(win) = &self.install_win {
             let ready = self.ready_version() == Some(version);
             let app = if cfg!(target_os = "macos") {
                 "app"
@@ -1672,7 +1724,6 @@ impl App {
             );
             win.set_message(message.into());
         }
-        let _ = win.show();
     }
 
     fn close_install_window(&mut self) {
@@ -1680,6 +1731,7 @@ impl App {
             // Closed while downloading: let that finish, but do not install it.
             self.installing = false;
         }
+        self.window_offer = None;
         if let Some(w) = self.install_win.take() {
             let _ = w.hide();
         }
@@ -1693,16 +1745,13 @@ impl App {
         }
     }
 
-    /// The user chose "Install now".
+    /// The user chose "Install now" for the version the window names.
     fn begin_install(&mut self) {
         if self.installing {
             return;
         }
-        let found = self.available();
-        let Some(version) =
-            offered(found.as_ref().map(|a| &a.version), self.ready_version()).cloned()
-        else {
-            return;
+        let Some(version) = self.window_offer.take() else {
+            return self.install_failed("the version to install is not known");
         };
         self.installing = true;
         // Asked and answered: do not ask again when the download is done.
@@ -1716,14 +1765,26 @@ impl App {
         let Some(version) = self.install_version.clone() else {
             return self.install_failed("the version to install is not known");
         };
-        if self.ready_version() == Some(&version) {
-            if let Err(e) = self.install_ready(false) {
-                self.install_failed(&e);
-                // The window has just said so; the next start need not.
-                self.failure_was_told();
+        let found = self.available();
+        let step = install_step(
+            &version,
+            found.as_ref().map(|a| &a.version),
+            self.ready_version(),
+        );
+        let found = match (step, found) {
+            (InstallStep::Install, _) => {
+                if let Err(e) = self.install_ready(false) {
+                    self.install_failed(&e);
+                    // The window has just said so; the next start need not.
+                    self.failure_was_told();
+                }
+                return;
             }
-            return;
-        }
+            (InstallStep::Download, Some(found)) => found,
+            _ => {
+                return self.install_failed(&format!("version {version} is no longer offered"));
+            }
+        };
         self.show_install_progress(
             format!("Downloading version {version}…"),
             "Downloading the update and checking its signature. This takes a few seconds.",
@@ -1731,11 +1792,7 @@ impl App {
         if self.downloading.is_some() {
             return; // `download_done` continues, whichever version this one is
         }
-        let started = match self.available().filter(|a| a.version == version) {
-            Some(found) => self.start_download(&found),
-            None => Err("this version is no longer offered".to_owned()),
-        };
-        if let Err(e) = started {
+        if let Err(e) = self.start_download(&found) {
             self.install_failed(&e);
         }
     }
@@ -1747,7 +1804,7 @@ impl App {
         let ready = self.ready.clone().ok_or("the update is not downloaded")?;
         if !self.update.record_attempt(&ready.version, &self.paths) {
             diag("update: could not record the install attempt");
-            if automatic {
+            if !go_ahead_unrecorded(&mut self.update, &ready.version, automatic) {
                 return Err("the attempt could not be recorded".to_owned());
             }
         }
@@ -2258,11 +2315,13 @@ fn run_inner() -> Result<(), String> {
         update_busy: false,
         can_self_install,
         install_win: None,
+        window_offer: None,
         installing: plan.install,
         handed_over: false,
         logged_errors: HashMap::new(),
         install_version: None,
         downloading: None,
+        download_tries: DownloadTries::default(),
         ready,
         quit_timer: Timer::default(),
         update_timer: Timer::default(),

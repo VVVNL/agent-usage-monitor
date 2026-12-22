@@ -58,18 +58,51 @@ fn is_beta(version: &Version, state: &UpdateState) -> bool {
 }
 
 /// Whether to download `available`, which must come from [`UpdateState::available`] and so is already
-/// newer than the running version.
+/// newer than the running version. `failed` is the version [`DownloadTries`] holds back.
 pub fn should_download(
     s: &UpdateSettings,
     can_install: bool,
     busy: bool,
     available: Option<&Version>,
     ready: Option<&Version>,
+    failed: Option<&Version>,
 ) -> bool {
     s.auto
+        && available != failed
         && can_install
         && !busy
         && available.is_some_and(|available| ready.is_none_or(|ready| ready < available))
+}
+
+/// Remembers, for this run, a download that failed, so it is not tried again until the next check.
+#[derive(Debug, Default)]
+pub struct DownloadTries {
+    failed: Option<Version>,
+    discarded: bool,
+}
+
+impl DownloadTries {
+    /// The app deleted the files of the download in progress; that it now fails says nothing.
+    pub fn discarded(&mut self) {
+        self.discarded = true;
+    }
+
+    /// The download of `version` ended. Returns whether it stopped only because the app discarded
+    /// it, so that it may be started again if it is wanted after all.
+    pub fn finished(&mut self, version: &Version, ok: bool) -> bool {
+        let discarded = std::mem::take(&mut self.discarded);
+        self.failed = (!ok && !discarded).then(|| version.clone());
+        !ok && discarded
+    }
+
+    /// A check for updates finished: what failed before may be tried again.
+    pub fn checked(&mut self) {
+        self.failed = None;
+    }
+
+    pub fn failed(&self) -> Option<&Version> {
+        self.failed.as_ref()
+    }
 }
 
 /// Whether a download that has just finished is still wanted: the setting may have been switched off
@@ -89,6 +122,87 @@ pub fn offered<'a>(
     ready: Option<&'a Version>,
 ) -> Option<&'a Version> {
     available.max(ready)
+}
+
+/// How to install the version the user chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallStep {
+    /// It is downloaded.
+    Install,
+    /// It has to be downloaded first.
+    Download,
+    /// It is neither downloaded nor on offer any more.
+    Gone,
+}
+
+/// The next step to install exactly `wanted`, never another version in its place.
+pub fn install_step(
+    wanted: &Version,
+    available: Option<&Version>,
+    ready: Option<&Version>,
+) -> InstallStep {
+    if ready == Some(wanted) {
+        InstallStep::Install
+    } else if available == Some(wanted) {
+        InstallStep::Download
+    } else {
+        InstallStep::Gone
+    }
+}
+
+/// The version an open window that offers `shown` should offer now: the same one while it can be
+/// installed, otherwise the current offer. `None` means the window should close.
+pub fn window_version<'a>(
+    shown: &'a Version,
+    available: Option<&'a Version>,
+    ready: Option<&'a Version>,
+) -> Option<&'a Version> {
+    match install_step(shown, available, ready) {
+        InstallStep::Gone => offered(available, ready),
+        _ => Some(shown),
+    }
+}
+
+/// Whether to install `version` although the attempt could not be recorded on disk. Only when the
+/// user asked: an `automatic` install could repeat itself at every start. The attempt is then kept
+/// in `state`, for a later save to write.
+pub fn go_ahead_unrecorded(state: &mut UpdateState, version: &Version, automatic: bool) -> bool {
+    if !automatic {
+        state.attempted = Some(version.to_string());
+    }
+    !automatic
+}
+
+/// Whether to show a notification that a check found the release `tag`: always when the user asked,
+/// otherwise once, and not at all where it is downloaded and then offered as ready.
+pub fn should_tell_found(
+    s: &UpdateSettings,
+    can_install: bool,
+    state: &UpdateState,
+    tag: &str,
+    manual: bool,
+) -> bool {
+    manual || (!(s.auto && can_install) && state.announced.as_deref() != Some(tag))
+}
+
+/// The notification that answers a check for updates.
+pub fn check_answer(
+    available: Option<&Version>,
+    error: Option<&str>,
+    action: Action,
+    current: &Version,
+) -> String {
+    match (available, error, action) {
+        // The entry's text changes once the update is downloaded, so do not quote it.
+        (Some(v), _, Action::Install) => {
+            format!("Version {v} is available. You can install it from the tray menu.")
+        }
+        (Some(v), _, Action::OpenPage) => {
+            format!("Version {v} is available. Choose \"Update available\" in the tray menu.")
+        }
+        (None, Some(e), _) => format!("Couldn't check for updates: {e}."),
+        (None, None, _) => format!("You're up to date (version {current})."),
+    }
 }
 
 /// Text and enabled state of the tray's update entry.
@@ -353,33 +467,163 @@ mod tests {
     fn a_newer_version_is_downloaded_unless_off_uninstallable_busy_or_already_here() {
         let new = v("0.12.0");
         let new = Some(&new);
-        assert!(should_download(&auto(), true, false, new, None));
+        assert!(should_download(&auto(), true, false, new, None, None));
         assert!(should_download(
             &auto(),
             true,
             false,
             new,
-            Some(&v("0.11.5"))
+            Some(&v("0.11.5")),
+            None
         ));
         assert!(!should_download(
             &auto(),
             true,
             false,
             new,
-            Some(&v("0.12.0"))
+            Some(&v("0.12.0")),
+            None
         ));
         assert!(!should_download(
             &auto(),
             true,
             false,
             new,
-            Some(&v("0.13.0"))
+            Some(&v("0.13.0")),
+            None
         ));
         let off = UpdateSettings::default();
-        assert!(!should_download(&off, true, false, new, None));
-        assert!(!should_download(&auto(), false, false, new, None));
-        assert!(!should_download(&auto(), true, true, new, None));
-        assert!(!should_download(&auto(), true, false, None, None));
+        assert!(!should_download(&off, true, false, new, None, None));
+        assert!(!should_download(&auto(), false, false, new, None, None));
+        assert!(!should_download(&auto(), true, true, new, None, None));
+        assert!(!should_download(&auto(), true, false, None, None, None));
+    }
+
+    #[test]
+    fn a_failed_download_waits_for_the_next_check() {
+        let (old, new) = (v("0.12.0"), v("0.13.0"));
+        let wanted = |tries: &DownloadTries, version| {
+            should_download(&auto(), true, false, Some(version), None, tries.failed())
+        };
+        let mut tries = DownloadTries::default();
+        assert!(wanted(&tries, &old), "not tried in this run");
+        assert!(!tries.finished(&old, false));
+        assert!(!wanted(&tries, &old));
+        assert!(wanted(&tries, &new), "another version");
+        tries.checked();
+        assert!(wanted(&tries, &old));
+    }
+
+    #[test]
+    fn a_download_the_app_discarded_is_not_a_failed_try() {
+        let version = v("0.12.0");
+        let mut tries = DownloadTries::default();
+        tries.discarded();
+        assert!(tries.finished(&version, false), "may be started again");
+        assert_eq!(tries.failed(), None);
+        assert!(
+            !tries.finished(&version, false),
+            "the next failure is a real one"
+        );
+        assert_eq!(tries.failed(), Some(&version));
+        // One that got through anyway needs no second download.
+        tries.discarded();
+        assert!(!tries.finished(&version, true));
+        assert_eq!(tries.failed(), None);
+    }
+
+    #[test]
+    fn install_now_installs_the_version_named_or_says_it_is_gone() {
+        let (old, new) = (v("0.12.0"), v("0.13.0"));
+        assert_eq!(
+            install_step(&old, Some(&new), Some(&old)),
+            InstallStep::Install
+        );
+        assert_eq!(install_step(&old, None, Some(&old)), InstallStep::Install);
+        assert_eq!(
+            install_step(&new, Some(&new), Some(&old)),
+            InstallStep::Download
+        );
+        assert_eq!(install_step(&old, Some(&new), None), InstallStep::Gone);
+        assert_eq!(install_step(&old, None, Some(&new)), InstallStep::Gone);
+        assert_eq!(install_step(&old, None, None), InstallStep::Gone);
+    }
+
+    #[test]
+    fn an_idle_window_names_only_a_version_that_can_be_installed() {
+        let (old, new) = (v("0.12.0"), v("0.13.0"));
+        // The verified download stays on offer although a newer version is known.
+        assert_eq!(window_version(&old, Some(&new), Some(&old)), Some(&old));
+        assert_eq!(
+            window_version(&old, Some(&old), None),
+            Some(&old),
+            "to download"
+        );
+        assert_eq!(
+            window_version(&old, Some(&new), Some(&new)),
+            Some(&new),
+            "replaced"
+        );
+        assert_eq!(
+            window_version(&new, Some(&old), None),
+            Some(&old),
+            "betas off"
+        );
+        assert_eq!(
+            window_version(&old, None, None),
+            None,
+            "nothing left: close it"
+        );
+    }
+
+    #[test]
+    fn a_manual_install_goes_ahead_unrecorded_but_remembers_the_attempt() {
+        let version = v("0.12.0");
+        let mut state = attempted("0.11.5");
+        assert!(!go_ahead_unrecorded(&mut state, &version, true));
+        assert_eq!(state, attempted("0.11.5"));
+        assert!(go_ahead_unrecorded(&mut state, &version, false));
+        assert_eq!(state, attempted("0.12.0"));
+    }
+
+    #[test]
+    fn automatic_updates_find_new_versions_quietly() {
+        let mut state = UpdateState::default();
+        let off = UpdateSettings::default();
+        let tell = |s: &UpdateSettings, can_install, state: &UpdateState, manual| {
+            should_tell_found(s, can_install, state, "v0.12.0", manual)
+        };
+        assert!(!tell(&auto(), true, &state, false));
+        assert!(tell(&auto(), true, &state, true), "asked for");
+        assert!(
+            tell(&auto(), false, &state, false),
+            "cannot install it itself"
+        );
+        assert!(tell(&off, true, &state, false));
+        state.announced = Some("v0.12.0".into());
+        assert!(!tell(&off, true, &state, false), "told once");
+        assert!(tell(&off, true, &state, true));
+    }
+
+    #[test]
+    fn the_answer_to_a_check_does_not_name_a_menu_entry_that_changes() {
+        let (new, current) = (v("0.12.0"), v("0.11.0"));
+        assert_eq!(
+            check_answer(Some(&new), None, Action::Install, &current),
+            "Version 0.12.0 is available. You can install it from the tray menu."
+        );
+        assert_eq!(
+            check_answer(Some(&new), Some("offline"), Action::OpenPage, &current),
+            "Version 0.12.0 is available. Choose \"Update available\" in the tray menu."
+        );
+        assert_eq!(
+            check_answer(None, Some("offline"), Action::Install, &current),
+            "Couldn't check for updates: offline."
+        );
+        assert_eq!(
+            check_answer(None, None, Action::Install, &current),
+            "You're up to date (version 0.11.0)."
+        );
     }
 
     #[test]
