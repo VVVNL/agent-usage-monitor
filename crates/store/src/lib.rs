@@ -73,8 +73,8 @@ impl NotifyConfig {
     }
 }
 
-/// Update notifications. Nothing is ever downloaded or installed by the app; at most it tells you that
-/// a newer version exists. Off until the user says yes (asked once).
+/// Update preferences: telling you that a newer version exists, or keeping the app up to date
+/// automatically. Both are off until the user says yes (each asked once).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateSettings {
@@ -85,6 +85,10 @@ pub struct UpdateSettings {
     pub prompted: bool,
     /// Also offer pre-release versions. On while every 0.x release is a pre-release.
     pub include_beta: bool,
+    /// "Keep up to date automatically": download new versions and install them at start.
+    pub auto: bool,
+    /// The one-time question about automatic updates has been answered; never ask again.
+    pub auto_prompted: bool,
 }
 
 impl Default for UpdateSettings {
@@ -93,7 +97,17 @@ impl Default for UpdateSettings {
             check_daily: false,
             prompted: false,
             include_beta: true,
+            auto: false,
+            auto_prompted: false,
         }
+    }
+}
+
+impl UpdateSettings {
+    /// Whether to check about once a day. Automatic updates cannot work without the check, so
+    /// they imply it without overwriting the stored `check_daily` choice.
+    pub fn checks_daily(&self) -> bool {
+        self.check_daily || self.auto
     }
 }
 
@@ -683,6 +697,42 @@ mod tests {
         );
         assert!(!s.update.prompted, "the question is still to be asked");
         assert!(s.update.include_beta);
+    }
+
+    #[test]
+    fn automatic_updates_are_off_by_default_and_old_files_still_load() {
+        let (_d, p) = paths();
+        fs::create_dir_all(&p.dir).unwrap();
+        fs::write(
+            p.settings(),
+            r#"{"update":{"check_daily":true,"prompted":true}}"#,
+        )
+        .unwrap();
+        let (s, o) = load_settings(&p);
+        assert_eq!(o, LoadOutcome::Loaded);
+        assert!(
+            !s.update.auto,
+            "nothing is downloaded until the user says yes"
+        );
+        assert!(!s.update.auto_prompted, "the question is still to be asked");
+        assert!(s.update.check_daily, "the earlier choice is kept");
+    }
+
+    #[test]
+    fn automatic_updates_imply_the_daily_check() {
+        let u = UpdateSettings {
+            auto: true,
+            check_daily: false,
+            ..UpdateSettings::default()
+        };
+        assert!(u.checks_daily());
+        assert!(!u.check_daily, "the stored choice is not overwritten");
+        assert!(!UpdateSettings::default().checks_daily());
+        let daily = UpdateSettings {
+            check_daily: true,
+            ..UpdateSettings::default()
+        };
+        assert!(daily.checks_daily());
     }
 
     #[test]
