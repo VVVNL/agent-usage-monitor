@@ -2,7 +2,7 @@
 //! updating remembers and what has been downloaded, for the app shell to act on.
 
 use aum_store::UpdateSettings;
-use aum_update::{Action, UpdateState, Version};
+use aum_update::{Action, UpdateState, Version, release_page, releases_page};
 
 /// What to do about updates as the app starts, before the widget appears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,18 +28,55 @@ pub fn at_start(
 ) -> StartPlan {
     let attempted = parsed(&state.attempted);
     let unwanted_beta = !s.include_beta && ready.is_some_and(|ready| is_beta(ready, state));
+    let withdrawn = ready.is_some_and(|ready| withdrawn(ready, state, current, s.include_beta));
     StartPlan {
         install: s.auto
             && can_install
             && !unwanted_beta
+            && !withdrawn
             && ready.is_some_and(|ready| ready > current && attempted.as_ref() != Some(ready)),
         // A beta no longer wanted would also stop an older stable release being downloaded.
-        discard: !s.auto || unwanted_beta || ready.is_some_and(|ready| ready <= current),
+        discard: !s.auto
+            || unwanted_beta
+            || withdrawn
+            || ready.is_some_and(|ready| ready <= current),
         tell_failed: can_install
             && attempted.is_some_and(|tried| {
                 tried > *current && parsed(&state.failure_told) != Some(tried)
             }),
     }
+}
+
+/// Whether `version`, downloaded earlier, was withdrawn: the last check succeeded and nothing on
+/// offer is as new. A check that failed says nothing about it.
+///
+/// It is not enough that a tag is missing from the list: the list is short, so an older release drops
+/// off it without being withdrawn.
+pub fn withdrawn(
+    version: &Version,
+    state: &UpdateState,
+    current: &Version,
+    include_beta: bool,
+) -> bool {
+    state.last_check.is_some()
+        && state.last_error.is_none()
+        && state
+            .available(current, include_beta)
+            .is_none_or(|offered| offered.version < *version)
+}
+
+/// Note at start that the last attempt succeeded, if it did: once the attempted version (or a later
+/// one) has run, going back to an older one on purpose is not a failed update. `attempted` stays, so
+/// that version is not installed by itself again. Returns whether `state` changed and must be saved.
+pub fn settle_attempt(state: &mut UpdateState, current: &Version) -> bool {
+    let Some(tried) = parsed(&state.attempted) else {
+        return false;
+    };
+    if tried > *current || parsed(&state.failure_told) == Some(tried) {
+        return false;
+    }
+    state.failure_told.clone_from(&state.attempted);
+    true
 }
 
 /// A remembered version; text that is not one counts as none.
@@ -203,6 +240,27 @@ pub fn check_answer(
         (None, Some(e), _) => format!("Couldn't check for updates: {e}."),
         (None, None, _) => format!("You're up to date (version {current})."),
     }
+}
+
+/// The page "Open release page" opens: that of the version on offer (`tag`), otherwise the list of all
+/// releases, so the button always leads somewhere.
+pub fn page_to_open(tag: Option<&str>) -> String {
+    tag.and_then(release_page).unwrap_or_else(releases_page)
+}
+
+/// What the install window says when an update could not be installed. `offered`: a version is on
+/// offer, whose page the button opens.
+pub fn failure_text(why: &str, offered: bool) -> String {
+    let mut why = why.to_owned();
+    if let Some(first) = why.get(..1) {
+        why.replace_range(..1, &first.to_uppercase()); // "the checksum…" to "The checksum…"
+    }
+    let by_hand = if offered {
+        "You can install the new version by hand from the release page."
+    } else {
+        "The release page lists the versions you can install by hand."
+    };
+    format!("{why}.\n\nNothing was changed. {by_hand}")
 }
 
 /// Text and enabled state of the tray's update entry.
@@ -691,5 +749,93 @@ mod tests {
         };
         apply_answer(&mut s, Answer::No);
         assert!(s.check_daily, "No switches nothing off");
+    }
+
+    /// What a successful check that listed `tags` leaves behind.
+    fn listed(tags: &[&str]) -> UpdateState {
+        UpdateState {
+            last_check: Some(chrono::DateTime::UNIX_EPOCH),
+            releases: tags
+                .iter()
+                .map(|tag| aum_update::SeenRelease {
+                    tag: (*tag).into(),
+                    prerelease: false,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_withdrawn_release_is_discarded_and_not_installed() {
+        for tags in [&[][..], &["v0.11.0"], &["v0.12.0", "v0.11.0"]] {
+            let plan = start(&auto(), "0.13.0", &listed(tags));
+            assert_eq!((plan.install, plan.discard), (false, true), "{tags:?}");
+        }
+    }
+
+    #[test]
+    fn a_release_still_offered_or_overtaken_is_not_withdrawn() {
+        let state = listed(&["v0.13.0", "v0.12.0"]);
+        let plan = start(&auto(), "0.13.0", &state);
+        assert_eq!((plan.install, plan.discard), (true, false));
+        // Off the short list because of newer ones.
+        let plan = start(&auto(), "0.11.5", &state);
+        assert_eq!((plan.install, plan.discard), (true, false));
+    }
+
+    #[test]
+    fn a_failed_check_withdraws_nothing() {
+        let state = UpdateState {
+            last_error: Some("offline".into()),
+            ..listed(&[])
+        };
+        assert!(!withdrawn(&v("0.13.0"), &state, &v("0.11.0"), true));
+        assert!(!start(&auto(), "0.13.0", &state).discard);
+        // Nor does never having checked, as when `update.json` was lost.
+        assert!(!start(&auto(), "0.13.0", &UpdateState::default()).discard);
+    }
+
+    #[test]
+    fn going_back_after_a_successful_update_is_not_a_failure() {
+        for ran in ["0.12.0", "0.12.1"] {
+            let mut state = attempted("0.12.0");
+            assert!(settle_attempt(&mut state, &v(ran)));
+            assert!(!settle_attempt(&mut state, &v(ran)), "saved once");
+            let plan = start(&auto(), "0.12.0", &state);
+            assert!(!plan.tell_failed);
+            assert!(!plan.install, "still not installed by itself again");
+        }
+    }
+
+    #[test]
+    fn an_attempt_that_did_not_take_effect_is_not_settled() {
+        let mut state = attempted("0.12.0");
+        assert!(!settle_attempt(&mut state, &v("0.11.0")));
+        assert_eq!(state, attempted("0.12.0"));
+        assert!(!settle_attempt(&mut UpdateState::default(), &v("0.11.0")));
+        assert!(!settle_attempt(&mut attempted("nonsense"), &v("0.11.0")));
+    }
+
+    #[test]
+    fn the_release_page_button_always_has_a_page_to_open() {
+        let all = "https://github.com/VVVNL/agent-usage-monitor/releases";
+        assert_eq!(page_to_open(Some("v0.12.0")), format!("{all}/tag/v0.12.0"));
+        assert_eq!(page_to_open(None), all);
+        assert_eq!(page_to_open(Some("../evil")), all);
+    }
+
+    #[test]
+    fn a_failure_points_to_the_new_version_only_if_there_is_one() {
+        assert_eq!(
+            failure_text("the checksum is wrong", true),
+            "The checksum is wrong.\n\nNothing was changed. You can install the new version by hand \
+             from the release page."
+        );
+        assert_eq!(
+            failure_text("version 0.12.0 is no longer offered", false),
+            "Version 0.12.0 is no longer offered.\n\nNothing was changed. The release page lists the \
+             versions you can install by hand."
+        );
     }
 }

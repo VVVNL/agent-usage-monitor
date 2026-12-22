@@ -30,7 +30,7 @@ pub use install::{
 };
 pub use ready::Ready;
 pub use release::SeenRelease;
-pub use state::{Available, UpdateState, release_page};
+pub use state::{Available, UpdateState, release_page, releases_page};
 pub use version::Version;
 
 /// The project's update-signing public key: base64 of the 32 raw Ed25519 bytes (see

@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use aum_app::activity::{self, ActivityView, Tracker};
 use aum_app::autoupdate::{
     Answer, DownloadTries, InstallStep, Prompt, StartPlan, apply_answer, at_start, check_answer,
-    go_ahead_unrecorded, install_step, keep_download, offered, prompt_needed,
-    should_announce_ready, should_download, should_tell_found, update_menu_text, window_version,
+    failure_text, go_ahead_unrecorded, install_step, keep_download, offered, page_to_open,
+    prompt_needed, settle_attempt, should_announce_ready, should_download, should_tell_found,
+    update_menu_text, window_version, withdrawn,
 };
 use aum_app::diagnostics;
 use aum_app::display::LayoutWatch;
@@ -268,6 +269,22 @@ fn load_ready(updates: &Path) -> Result<Option<Ready>, InstallError> {
         &current_version(),
         aum_update::public_key(),
     )
+}
+
+/// Put in place a verified download that something held until the app closed. If that fails, the older
+/// download (if any) is used and this one is downloaded again.
+fn recover_kept(updates: &Path) {
+    let Some(target) = aum_update::Target::current() else {
+        return;
+    };
+    let key = aum_update::public_key();
+    match ready::recover(updates, target, &current_version(), key) {
+        Ok(true) => diag("update: put an earlier download in place"),
+        Ok(false) => {}
+        Err(e) => diag(&format!(
+            "update: could not put an earlier download in place: {e}"
+        )),
+    }
 }
 
 /// First line of `<program> --version`, or `None` when it cannot be run.
@@ -577,6 +594,8 @@ struct App {
     /// The version being downloaded into `updates/incoming`, for the user or in the background.
     downloading: Option<Version>,
     download_tries: DownloadTries,
+    /// A verified download still in `updates/incoming` because it could not be moved into place.
+    kept: Option<Version>,
     /// The downloaded update, verified and kept in `updates/ready`.
     ready: Option<Ready>,
     /// The last error logged per provider, so each new message is written to `diagnostics.log` once.
@@ -1376,8 +1395,12 @@ impl App {
             self.update.announced = Some(a.tag.clone());
         }
         self.update.save(&self.paths);
-        self.refresh_update_ui();
-        self.refresh_install_window();
+        if report.error.is_none() {
+            self.discard_unwanted(); // a release that was withdrawn; also refreshes the windows
+        } else {
+            self.refresh_update_ui();
+            self.refresh_install_window();
+        }
         if announce {
             self.tell_update_result(report);
         }
@@ -1399,12 +1422,8 @@ impl App {
     }
 
     fn open_update_page(&self) {
-        if let Some(url) = self
-            .available()
-            .and_then(|a| aum_update::release_page(&a.tag))
-        {
-            open_url(&url);
-        }
+        let found = self.available();
+        open_url(&page_to_open(found.as_ref().map(|a| a.tag.as_str())));
     }
 
     /// The one-time question. Closing the window counts as "No": it is asked once, never nagged.
@@ -1507,9 +1526,25 @@ impl App {
         )
     }
 
-    /// Delete the download if it is no longer wanted (switched off, or a beta with betas off). An
-    /// install in progress is using it.
+    /// Whether the last successful check no longer offers `version` or anything newer.
+    fn is_withdrawn(&self, version: &Version) -> bool {
+        withdrawn(
+            version,
+            &self.update,
+            &current_version(),
+            self.settings.update.include_beta,
+        )
+    }
+
+    /// Delete the download if it is no longer wanted (switched off, a beta with betas off, or a
+    /// release that was withdrawn). An install in progress is using it.
     fn discard_unwanted(&mut self) {
+        let kept_is_gone = self.kept.as_ref().is_some_and(|v| self.is_withdrawn(v));
+        if !self.installing && kept_is_gone {
+            // Nothing is being downloaded: `start_download` takes `kept`.
+            self.kept = None;
+            ready::clean(&self.updates_dir(), self.ready.is_some());
+        }
         if !self.installing && self.update_plan().discard {
             self.drop_ready();
         }
@@ -1519,6 +1554,7 @@ impl App {
 
     fn drop_ready(&mut self) {
         self.ready = None;
+        self.kept = None;
         if self.downloading.is_some() {
             self.download_tries.discarded(); // its files go as well
         }
@@ -1544,12 +1580,20 @@ impl App {
         }
     }
 
-    /// Download and verify `found` into `updates/incoming`; `download_done` takes it from there.
+    /// Download and verify `found` into `updates/incoming`; `finish_download` takes it from there.
     /// Only one download runs at a time.
     fn start_download(&mut self, found: &Available) -> Result<(), String> {
         let target = aum_update::Target::current()
             .ok_or("updating in place is not supported on this system")?;
         let plan = aum_update::plan_for(found, target).map_err(|e| e.to_string())?;
+        if self.kept.take().as_ref() == Some(&found.version) {
+            // Already downloaded, only not moved into place yet: no need to fetch it again.
+            self.downloading = Some(found.version.clone());
+            Timer::single_shot(Duration::ZERO, || {
+                with_app(|a| a.finish_download(Ok(()), 0));
+            });
+            return Ok(());
+        }
         let updates = self.updates_dir();
         // Leftovers of an earlier attempt must not end up in the finished download.
         ready::clean(&updates, self.ready.is_some());
@@ -1564,29 +1608,69 @@ impl App {
             )
             .await;
             let _ = slint::invoke_from_event_loop(move || {
-                with_app(|a| a.download_done(result.map(|_| ())));
+                let result = result.map(|_| ()).map_err(|e| e.to_string());
+                with_app(|a| a.finish_download(result, 0));
             });
         });
         Ok(())
     }
 
-    fn download_done(&mut self, result: Result<(), InstallError>) {
+    /// A download ended. If it is wanted, make it the ready one.
+    ///
+    /// When something (a virus scanner) holds its files, this runs again from a timer, `failures`
+    /// being the tries so far. The waits do not block the window, and as every step that touches
+    /// `updates/` runs on this thread, nothing else changes the folder during a try. `downloading`
+    /// stays set meanwhile, so no other download starts.
+    fn finish_download(&mut self, mut result: Result<(), String>, failures: usize) {
         let version = self.downloading.take();
         if self.handed_over {
             return; // the installer is running from `updates/`
         }
         let asked_for = self.installing && version == self.install_version;
-        let result = match result {
-            Ok(()) if asked_for || keep_download(&self.settings.update) => self.take_download(),
-            other => other.map_err(|e| e.to_string()),
-        };
+        let gone = version.as_ref().filter(|v| self.is_withdrawn(v));
+        if result.is_ok()
+            && let Some(version) = gone
+        {
+            result = Err(format!("version {version} is no longer offered"));
+        }
+        let mut kept = false;
+        if result.is_ok() && (asked_for || keep_download(&self.settings.update)) {
+            // If this fails, the older download (if any) is still in place.
+            result = match ready::promote(&self.updates_dir()) {
+                Ok(()) => self.load_promoted(),
+                Err(e) => {
+                    if let Some(delay) = ready::retry_after(failures, &e) {
+                        self.downloading = version;
+                        Timer::single_shot(delay, move || {
+                            with_app(|a| a.finish_download(Ok(()), failures + 1));
+                        });
+                        return;
+                    }
+                    kept = ready::may_pass(&e);
+                    Err(format!("could not put the download in place: {e}"))
+                }
+            };
+        }
         if let Err(e) = &result {
             diag(&format!("update download failed: {e}"));
         }
-        ready::clean(&self.updates_dir(), self.ready.is_some());
+        if kept {
+            // Verified, so not thrown away: the next hourly tick, the user or the next start tries
+            // again to put it in place.
+            self.kept.clone_from(&version);
+            if self
+                .ready
+                .as_ref()
+                .is_some_and(|r| !r.staged.setup_path.exists())
+            {
+                self.ready = None; // set aside, and could not be put back either
+            }
+        } else {
+            ready::clean(&self.updates_dir(), self.ready.is_some());
+        }
         let again = version
             .as_ref()
-            .is_some_and(|v| self.download_tries.finished(v, result.is_ok()));
+            .is_some_and(|v| self.download_tries.finished(v, result.is_ok() || kept));
 
         if self.installing {
             // The user is waiting, for this version or for another that could not start before it.
@@ -1614,12 +1698,9 @@ impl App {
         }
     }
 
-    /// Make the finished download the ready one and prove it from disk.
-    fn take_download(&mut self) -> Result<(), String> {
-        let updates = self.updates_dir();
-        // If this fails, the older download (if any) is still in place.
-        ready::promote(&updates).map_err(|e| format!("could not keep the download: {e}"))?;
-        match load_ready(&updates) {
+    /// Prove from disk the download that was just made the ready one.
+    fn load_promoted(&mut self) -> Result<(), String> {
+        match load_ready(&self.updates_dir()) {
             Ok(ready) => {
                 self.ready = ready;
                 Ok(())
@@ -1790,7 +1871,7 @@ impl App {
             "Downloading the update and checking its signature. This takes a few seconds.",
         );
         if self.downloading.is_some() {
-            return; // `download_done` continues, whichever version this one is
+            return; // `finish_download` continues, whichever version this one is
         }
         if let Err(e) = self.start_download(&found) {
             self.install_failed(&e);
@@ -1936,19 +2017,13 @@ impl App {
     fn install_failed(&mut self, why: &str) {
         self.installing = false;
         self.discard_unwanted(); // the settings may have changed while it was in use
+        let offered = self.available().is_some();
         if let Some(w) = &self.install_win {
             w.set_busy(false);
             w.set_done(true);
             w.set_show_page_button(true);
             w.set_heading("Couldn't update".into());
-            let mut why = why.to_owned();
-            if let Some(first) = why.get(..1) {
-                why.replace_range(..1, &first.to_uppercase()); // "the checksum…" to "The checksum…"
-            }
-            w.set_message(
-                format!("{why}.\n\nNothing was changed. You can install the new version by hand from the release page.")
-                    .into(),
-            );
+            w.set_message(failure_text(why, offered).into());
         }
     }
 
@@ -2122,6 +2197,9 @@ fn run_inner() -> Result<(), String> {
     // A downloaded update is proven again from its signature up; no network is used.
     let updates = paths.dir.join("updates");
     let ready = if installs_updates {
+        if settings.update.auto {
+            recover_kept(&updates);
+        }
         load_ready(&updates).unwrap_or_else(|e| {
             diag(&format!("update: the download was refused: {e}"));
             None
@@ -2129,6 +2207,9 @@ fn run_inner() -> Result<(), String> {
     } else {
         None
     };
+    if installs_updates && settle_attempt(&mut update_state, &current_version()) {
+        update_state.save(&paths);
+    }
     let mut plan = at_start(
         &settings.update,
         // Without the single-instance lock a second launch could install as well.
@@ -2322,6 +2403,7 @@ fn run_inner() -> Result<(), String> {
         install_version: None,
         downloading: None,
         download_tries: DownloadTries::default(),
+        kept: None,
         ready,
         quit_timer: Timer::default(),
         update_timer: Timer::default(),

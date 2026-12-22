@@ -114,6 +114,11 @@ pub fn release_page(tag: &str) -> Option<String> {
     ))
 }
 
+/// The page that lists every release.
+pub fn releases_page() -> String {
+    format!("https://github.com/{}/releases", crate::fetch::REPO)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

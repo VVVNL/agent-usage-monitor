@@ -7,11 +7,21 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::install::{InstallError, MAX_SETUP_BYTES, Staged, Target, signed_list};
 use crate::sums::Sums;
 use crate::verify::{self, VerifyError};
 use crate::version::Version;
+
+/// The waits between tries to rename a file or folder that something else holds: five seconds in all.
+const RETRY_DELAYS: [Duration; 5] = [
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_millis(750),
+    Duration::from_millis(1500),
+    Duration::from_millis(2000),
+];
 
 /// Folder under `updates/` that a download is made in.
 pub const INCOMING: &str = "incoming";
@@ -32,8 +42,8 @@ pub struct Ready {
 /// Make the finished download in `incoming` the ready one, replacing an older one.
 ///
 /// The older one is set aside first and put back if the new one cannot be moved into place (on
-/// Windows a virus scanner may hold a file in it). If the program is stopped between the two moves
-/// there is no ready download, and the update is downloaded again.
+/// Windows a virus scanner may hold a file in it; see `retry_after`). If the program is stopped
+/// between the two moves, `recover` finishes the job at the next start.
 pub fn promote(updates: &Path) -> std::io::Result<()> {
     promote_with(updates, |from, to| std::fs::rename(from, to))
 }
@@ -60,6 +70,47 @@ fn promote_with(
     }
     let _ = remove(&old); // `clean` removes it if this fails
     Ok(())
+}
+
+/// How long to wait before trying again to move a finished download, after `failures` tries that
+/// failed, the last one with `error`. `None` means give up.
+///
+/// On Windows nothing in a folder can be held open while it is renamed, and a virus scanner opens an
+/// installer the moment it has been written.
+pub fn retry_after(failures: usize, error: &std::io::Error) -> Option<Duration> {
+    may_pass(error)
+        .then(|| RETRY_DELAYS.get(failures).copied())
+        .flatten()
+}
+
+/// Whether a failed move may still succeed later, so the download is worth keeping. Not if there is
+/// nothing to move.
+pub fn may_pass(error: &std::io::Error) -> bool {
+    !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+/// Put a verified download that could not be moved into place before the app closed in place now,
+/// if it is newer than the ready one. Returns whether it did. To be called at start, before `load`
+/// and `clean`. An unfinished or changed download is left for `clean` to remove.
+pub fn recover(
+    updates: &Path,
+    target: Target,
+    current: &Version,
+    key: Option<[u8; 32]>,
+) -> std::io::Result<bool> {
+    let load = |folder| {
+        load_from(&updates.join(folder), target, current, key)
+            .ok()
+            .flatten()
+            .map(|found| found.version)
+    };
+    let Some(kept) = load(INCOMING) else {
+        return Ok(false);
+    };
+    if load(READY).is_some_and(|ready| ready >= kept) {
+        return Ok(false);
+    }
+    promote(updates).map(|()| true)
 }
 
 /// Is there anything at `path`, including a link that leads nowhere?
@@ -92,8 +143,16 @@ pub fn load(
     current: &Version,
     key: Option<[u8; 32]>,
 ) -> Result<Option<Ready>, InstallError> {
+    load_from(&updates.join(READY), target, current, key)
+}
+
+fn load_from(
+    dir: &Path,
+    target: Target,
+    current: &Version,
+    key: Option<[u8; 32]>,
+) -> Result<Option<Ready>, InstallError> {
     let io = |e: std::io::Error| InstallError::Io(e.to_string());
-    let dir = updates.join(READY);
     let sums_path = dir.join(target.sums_name());
     match std::fs::symlink_metadata(&sums_path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -470,5 +529,119 @@ mod tests {
         put(tmp.path(), READY, "0.12.0");
         assert!(promote(tmp.path()).is_err());
         assert!(load_win(tmp.path()).unwrap().is_some());
+    }
+
+    /// Move the download into place as the app does, waiting (here only counting) between the tries.
+    fn promote_patiently(
+        updates: &Path,
+        rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> (std::io::Result<()>, Duration) {
+        let (mut failures, mut waited) = (0, Duration::ZERO);
+        loop {
+            let result = promote_with(updates, &rename);
+            let Some(delay) = result.as_ref().err().and_then(|e| retry_after(failures, e)) else {
+                return (result, waited);
+            };
+            failures += 1;
+            waited += delay;
+        }
+    }
+
+    #[test]
+    fn a_download_locked_for_a_moment_is_moved_after_all() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        put(tmp.path(), INCOMING, "0.13.0");
+        let locked = std::cell::Cell::new(4);
+        let (result, _) = promote_patiently(tmp.path(), |from, to| {
+            if from.ends_with(INCOMING) && locked.get() > 0 {
+                locked.set(locked.get() - 1);
+                // The older download must be back in place between the tries.
+                assert!(tmp.path().join(OLD).exists());
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            std::fs::rename(from, to)
+        });
+        result.unwrap();
+        assert_eq!(locked.get(), 0);
+        assert_eq!(names(tmp.path()), [READY]);
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
+    }
+
+    #[test]
+    fn a_download_that_stays_locked_is_given_up_after_a_few_seconds_but_not_lost() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        put(tmp.path(), INCOMING, "0.13.0");
+        let (result, waited) = promote_patiently(tmp.path(), |from, to| {
+            if from.ends_with(INCOMING) {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            std::fs::rename(from, to)
+        });
+        assert!(result.is_err());
+        assert_eq!(waited, Duration::from_secs(5));
+        assert_eq!(names(tmp.path()), [INCOMING, READY]);
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.12.0"));
+        // The next start puts it in place.
+        assert!(recover(tmp.path(), WIN, &v("0.11.18"), Some(public(1))).unwrap());
+        assert_eq!(names(tmp.path()), [READY]);
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
+    }
+
+    #[test]
+    fn an_older_download_that_could_not_be_put_back_survives_the_next_try() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        put(tmp.path(), INCOMING, "0.13.0");
+        let tries = std::cell::Cell::new(0);
+        let (result, _) = promote_patiently(tmp.path(), |from, to| {
+            if from.ends_with(INCOMING) {
+                tries.set(tries.get() + 1);
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            if from.ends_with(OLD) && tries.get() == 1 {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            std::fs::rename(from, to)
+        });
+        assert!(result.is_err());
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.12.0"));
+    }
+
+    #[test]
+    fn a_download_that_is_gone_is_not_waited_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (result, waited) = promote_patiently(tmp.path(), |from, to| std::fs::rename(from, to));
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(waited, Duration::ZERO);
+    }
+
+    #[test]
+    fn only_a_complete_proven_and_newer_download_is_recovered() {
+        let recover_win =
+            |updates: &Path| recover(updates, WIN, &v("0.11.18"), Some(public(1))).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!recover_win(tmp.path()), "nothing there");
+
+        std::fs::remove_file(put(tmp.path(), INCOMING, "0.12.0")).unwrap();
+        assert!(!recover_win(tmp.path()), "unfinished");
+        std::fs::write(put(tmp.path(), INCOMING, "0.12.0"), b"MZ evil").unwrap();
+        assert!(!recover_win(tmp.path()), "changed");
+        put(tmp.path(), INCOMING, "0.11.18");
+        clean(tmp.path(), false);
+        put(tmp.path(), INCOMING, "0.11.18");
+        assert!(!recover_win(tmp.path()), "not newer than the app");
+
+        clean(tmp.path(), false);
+        put(tmp.path(), READY, "0.13.0");
+        put(tmp.path(), INCOMING, "0.12.0");
+        assert!(!recover_win(tmp.path()), "older than the ready one");
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
+
+        // A ready one that is refused does not stand in the way.
+        std::fs::write(put(tmp.path(), READY, "0.13.0"), b"MZ evil").unwrap();
+        assert!(recover_win(tmp.path()));
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.12.0"));
     }
 }

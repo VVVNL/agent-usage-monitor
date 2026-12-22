@@ -13,6 +13,7 @@ use std::time::Duration;
 use aum_providers::runner::{CommandRunner, RunError};
 
 use crate::fetch::REPO;
+use crate::ready::retry_after;
 use crate::state::Available;
 use crate::sums::{Sums, SumsError};
 use crate::verify::{self, VerifyError};
@@ -353,13 +354,34 @@ async fn stage_inner(
         (&part.sig, &done.sig),
         (&part.sums, &done.sums),
     ] {
-        std::fs::rename(from, to).map_err(|e| InstallError::Io(e.to_string()))?;
+        rename_when_free(from, to, |from, to| std::fs::rename(from, to))
+            .await
+            .map_err(|e| InstallError::Io(e.to_string()))?;
     }
     Ok(Staged {
         setup_path: done.setup.clone(),
         sha256: actual,
         size,
     })
+}
+
+/// Rename a file just written, waiting while something else (a virus scanner on Windows) holds it.
+async fn rename_when_free(
+    from: &Path,
+    to: &Path,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut failures = 0;
+    loop {
+        let Err(e) = rename(from, to) else {
+            return Ok(());
+        };
+        let Some(delay) = retry_after(failures, &e) else {
+            return Err(e);
+        };
+        failures += 1;
+        tokio::time::sleep(delay).await;
+    }
 }
 
 /// Re-hash the installer immediately before it is run, so a file swapped after verification is
@@ -963,5 +985,28 @@ mod tests {
             setting.map(str::to_ascii_lowercase).as_deref(),
             Some("redirectionguard=no")
         );
+    }
+
+    #[tokio::test]
+    async fn a_file_held_for_a_moment_is_renamed_after_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (
+            dir.path().join("setup.exe.part"),
+            dir.path().join("setup.exe"),
+        );
+        std::fs::write(&from, b"x").unwrap();
+        let held = std::sync::atomic::AtomicBool::new(true);
+        rename_when_free(&from, &to, |from, to| {
+            if held.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            std::fs::rename(from, to)
+        })
+        .await
+        .unwrap();
+        assert!(to.exists());
+        // A file that is not there is an error at once.
+        let missing = rename_when_free(&from, &to, |from, to| std::fs::rename(from, to)).await;
+        assert_eq!(missing.unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 }
