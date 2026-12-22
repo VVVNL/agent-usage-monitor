@@ -4,6 +4,9 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Fixed: the update question and update windows could cut off their buttons.** They were sized as if their text
+  never wrapped. Checked in renders of the Windows build; not yet seen live.
+
 - **Keep up to date automatically (optional, off by default).** A new version is downloaded and verified in the
   background, then the app asks to install it; if you choose Later it is installed the next time the app starts.
   Existing users are asked once. Only for copies that can replace themselves (installed Windows, macOS app in a

@@ -4,12 +4,14 @@ import { Button } from "std-widgets.slint";
 export component UpdatePromptWindow inherits Window {
     title: "Agent Usage Monitor";
     preferred-width: 440px;
+    // Without this the window is sized as if the wrapped text were one line, cutting off the buttons.
+    min-height: body.preferred-height;
     // False for a copy that cannot replace itself: only the daily check is offered.
     in property <bool> offer-automatic;
     // 0 = keep up to date automatically, 1 = just tell me, 2 = no.
     callback answered(int);
 
-    VerticalLayout {
+    body := VerticalLayout {
         padding: 20px;
         spacing: 12px;
         Text {

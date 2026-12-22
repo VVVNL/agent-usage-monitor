@@ -5,6 +5,8 @@ import { Button, ProgressIndicator } from "std-widgets.slint";
 export component UpdateInstallWindow inherits Window {
     title: "Update Agent Usage Monitor";
     preferred-width: 460px;
+    // Without this the window is sized as if the wrapped text were one line, cutting off the buttons.
+    min-height: body.preferred-height;
     in property <string> heading;
     in property <string> message;
     // Downloading and checking: buttons are hidden and a progress bar runs.
@@ -18,7 +20,7 @@ export component UpdateInstallWindow inherits Window {
     callback open-page();
     callback dismiss();
 
-    VerticalLayout {
+    body := VerticalLayout {
         padding: 20px;
         spacing: 12px;
         Text { text: root.heading; font-size: 16px; font-weight: 700; wrap: word-wrap; }
