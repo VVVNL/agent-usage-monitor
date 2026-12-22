@@ -4,6 +4,8 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+## 0.11.19
+
 - **Fixed: the update question and update windows could cut off their buttons.** They were sized as if their text
   never wrapped. Checked in renders of the Windows build; not yet seen live.
 

@@ -34,7 +34,7 @@ Last updated 2026-12-10. **Shelved** = parked on the owner's request, kept for l
 | Per-source session labels (desktop / terminal / IDE) | Idea | Needs unsupported session files |
 | Linux tray app | Idea | |
 | More providers (e.g. Gemini CLI); several Claude profiles | Idea | Only with an official local way to read limits |
-| Updates: optional automatic download of a new version, ask to install once downloaded, option to install a downloaded update at launch | Built, not yet released (2026-12-22); not yet proven by a real two-release update | Builds on the existing daily check and self-update (D-001, D-007). Would change the promise that nothing is downloaded before the user confirms (docs/PRIVACY.md). Design: docs/superpowers/specs/2026-12-22-auto-update-design.md |
+| Updates: optional automatic download of a new version, ask to install once downloaded, option to install a downloaded update at launch | Built (released in 0.11.19); not yet proven by a real two-release update | Builds on the existing daily check and self-update (D-001, D-007). Would change the promise that nothing is downloaded before the user confirms (docs/PRIVACY.md). Design: docs/superpowers/specs/2026-12-22-auto-update-design.md |
 | Updates: delta downloads, rollback beyond "the old app stays if anything fails", Linux CLI update | Idea | Not planned; the Linux CLI (`aum`) has no update check at all |
 | Code signing and notarization (Windows Authenticode; macOS Developer ID and notarization, which `scripts/macos-bundle.sh` already supports when the `MACOS_*` secrets are set) | Idea | docs/research/code-signing.md |
 | Windows exe icon embedded in the program | Idea | Installer and shortcuts already use the icon |
