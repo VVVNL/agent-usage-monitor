@@ -64,6 +64,7 @@ pub struct SettingsInfo {
     /// Only how many, never the names.
     pub wsl_distro_count: usize,
     pub update_check_daily: bool,
+    pub update_auto: bool,
     pub update_include_beta: bool,
     /// Only whether a custom path is set, never the path.
     pub custom_claude_path: bool,
@@ -235,8 +236,9 @@ pub fn build_report(input: &Input) -> String {
         s.wsl_distro_count
     ));
     lines.push(format!(
-        "- update check daily: {}; include beta: {}",
+        "- update check daily: {}; automatic: {}; include beta: {}",
         yes_no(s.update_check_daily),
+        yes_no(s.update_auto),
         yes_no(s.update_include_beta)
     ));
     lines.push(format!(
@@ -310,6 +312,7 @@ mod tests {
                 activity_enabled: true,
                 wsl_distro_count: 0,
                 update_check_daily: false,
+                update_auto: true,
                 update_include_beta: true,
                 custom_claude_path: false,
                 custom_codex_path: false,
@@ -449,5 +452,14 @@ mod tests {
         assert!(new_error_lines(std::slice::from_ref(&st), &mut seen).is_empty()); // cleared
         st.status = ConnectionStatus::Error("CLI error: Codex CLI not found (tried codex)".into());
         assert_eq!(new_error_lines(&[st], &mut seen).len(), 1); // back again: worth a line
+    }
+
+    #[test]
+    fn the_report_says_whether_updates_are_automatic() {
+        let report = build_report(&sample());
+        assert!(
+            report.contains("- update check daily: no; automatic: yes; include beta: yes"),
+            "{report}"
+        );
     }
 }

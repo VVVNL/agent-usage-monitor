@@ -998,6 +998,12 @@ impl App {
         self.backend = Some(Backend::start(&self.rt, &self.settings, initial));
     }
 
+    /// Whether this copy can install updates itself: it can be replaced in place and the build has
+    /// the signing key to check a download against.
+    fn installs_updates(&self) -> bool {
+        update_action(self.can_self_install) == Action::Install
+    }
+
     fn open_settings(&mut self) {
         if let Some(w) = &self.settings_win {
             let _ = w.show(); // already open: bring it forward
@@ -1014,7 +1020,7 @@ impl App {
         let (status, button) = self.settings_update_ui();
         win.set_update_status(status.into());
         win.set_update_button_text(button.into());
-        win.set_can_self_install(self.can_self_install);
+        win.set_can_self_install(self.installs_updates());
         win.on_update_clicked(|| with_app(App::on_update_clicked));
         win.set_show_wsl(cfg!(windows));
         win.on_changed(|f| {
@@ -1115,6 +1121,7 @@ impl App {
                     activity_enabled: settings.activity.enabled,
                     wsl_distro_count: settings.activity.wsl_distros.len(),
                     update_check_daily: settings.update.check_daily,
+                    update_auto: settings.update.auto,
                     update_include_beta: settings.update.include_beta,
                     custom_claude_path: settings.claude_cli_path.is_some(),
                     custom_codex_path: settings.codex_cli_path.is_some(),
@@ -1377,7 +1384,7 @@ impl App {
         if self.prompt_win.is_some() {
             return;
         }
-        let Some(prompt) = prompt_needed(&self.settings.update, self.can_self_install) else {
+        let Some(prompt) = prompt_needed(&self.settings.update, self.installs_updates()) else {
             return;
         };
         let Ok(win) = UpdatePromptWindow::new() else {

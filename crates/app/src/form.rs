@@ -533,4 +533,20 @@ mod tests {
             assert_eq!(s.update.check_daily, check_daily);
         }
     }
+
+    /// The window only *shows* the daily check as on while updates are automatic, so saving the form
+    /// must keep the stored choice.
+    #[test]
+    fn saving_with_automatic_updates_on_keeps_the_stored_daily_check() {
+        let mut s = Settings::default();
+        let mut f = Form::from_settings(&s, false);
+        f.update_auto = true;
+        f.apply_to(&mut s);
+        assert!(!s.update.check_daily && s.update.checks_daily());
+        let mut f = Form::from_settings(&s, false);
+        assert!(!f.update_check);
+        f.compact = true;
+        f.apply_to(&mut s);
+        assert!(!s.update.check_daily);
+    }
 }

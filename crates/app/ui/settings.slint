@@ -62,7 +62,7 @@ export component SettingsWindow inherits Window {
     // What the update check knows, and what the button next to it does (check, or install / open page).
     in property <string> update-status;
     in property <string> update-button-text: "Check now";
-    // False for a copy that cannot replace itself, such as a portable one.
+    // False for a copy that cannot install updates itself, such as a portable one.
     in property <bool> can-self-install;
     callback update-clicked();
     callback changed(SettingsForm);
@@ -209,7 +209,14 @@ export component SettingsWindow inherits Window {
 
             Section {
                 heading: "Updates";
-                Switch {
+                // Automatic updates imply the daily check: show it as on without changing the stored
+                // choice. Two switches, so a click on one never leaves the other's state stale.
+                if root.can-self-install && root.form.update-auto: Switch {
+                    text: "Check for new versions once a day";
+                    checked: true;
+                    enabled: false;
+                }
+                if !(root.can-self-install && root.form.update-auto): Switch {
                     text: "Check for new versions once a day";
                     checked: root.form.update-check;
                     toggled => { root.form.update-check = self.checked; root.changed(root.form); }
@@ -217,7 +224,8 @@ export component SettingsWindow inherits Window {
                 Text { text: "Asks GitHub (api.github.com) whether a newer release exists; no usage data is sent. Off by default; \"Check now\" and the tray menu's \"Check for updates\" work either way."; font-size: 11px; height: 58px; wrap: word-wrap; opacity: 0.7; }
                 CheckBox {
                     text: "Keep up to date automatically";
-                    enabled: root.can-self-install;
+                    // Still enabled when ticked, so that it can always be turned off.
+                    enabled: root.can-self-install || root.form.update-auto;
                     checked: root.form.update-auto;
                     toggled => { root.form.update-auto = self.checked; root.changed(root.form); }
                 }
@@ -225,7 +233,7 @@ export component SettingsWindow inherits Window {
                     text: root.can-self-install
                         ? "Downloads new versions from GitHub, checks the project's signature, asks before installing, and installs at the next start if you choose Later."
                         : "This copy cannot replace itself, so it only tells you about new versions.";
-                    font-size: 11px; height: 44px; wrap: word-wrap; opacity: 0.7;
+                    font-size: 11px; height: 58px; wrap: word-wrap; opacity: 0.7;
                 }
                 Text { text: root.update-status; font-size: 12px; wrap: word-wrap; accessible-role: text; accessible-label: "Update status: " + root.update-status; }
                 Button { text: root.update-button-text; accessible-label: "Update action"; clicked => { root.update-clicked(); } }
