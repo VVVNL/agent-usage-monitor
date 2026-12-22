@@ -1,6 +1,7 @@
-//! What the update check remembers between runs (`update.json`): when it last asked, the ETag that
-//! lets the next question be answered with "unchanged", and the releases seen. Keeping the list
-//! means "an update is available" survives a restart without any network use.
+//! What updating remembers between runs (`update.json`): when the check last asked, the ETag that
+//! lets the next question be answered with "unchanged", the releases seen, the version last tried
+//! for install, and what the user has already been told. Keeping the list means "an update is
+//! available" survives a restart without any network use.
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -47,9 +48,11 @@ impl UpdateState {
         state
     }
 
-    pub fn save(&self, paths: &Paths) {
-        // Best effort: forgetting this only costs one extra request tomorrow.
-        let _ = aum_store::write_json_atomic(&paths.dir.join("update.json"), self);
+    /// Returns whether the state reached the disk. A lost write can cost more than a repeated
+    /// request: without `attempted` on disk, nothing stops a failing install being retried at every
+    /// start. An automatic install must therefore not go ahead when this returns `false`.
+    pub fn save(&self, paths: &Paths) -> bool {
+        aum_store::write_json_atomic(&paths.dir.join("update.json"), self).is_ok()
     }
 
     /// Take what a check found from `checked`, a copy made before the check ran. Only the check's
@@ -233,6 +236,16 @@ mod tests {
             (s.attempted, s.failure_told, s.ready_announced),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn save_says_whether_the_state_reached_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(UpdateState::default().save(&Paths::in_dir(dir.path())));
+        // A file where the settings folder should be: nothing can be written inside it.
+        let file = dir.path().join("not-a-folder");
+        std::fs::write(&file, "").unwrap();
+        assert!(!UpdateState::default().save(&Paths::in_dir(&file)));
     }
 
     #[test]
