@@ -25,6 +25,12 @@ pub struct UpdateState {
     pub last_error: Option<String>,
     /// The tag we already told the user about, so an automatic check announces a version only once.
     pub announced: Option<String>,
+    /// The version we last tried to install, so one that failed is not retried by itself.
+    pub attempted: Option<String>,
+    /// The attempted version whose failure the user has already been told about.
+    pub failure_told: Option<String>,
+    /// The downloaded version we already asked about installing.
+    pub ready_announced: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +50,15 @@ impl UpdateState {
     pub fn save(&self, paths: &Paths) {
         // Best effort: forgetting this only costs one extra request tomorrow.
         let _ = aum_store::write_json_atomic(&paths.dir.join("update.json"), self);
+    }
+
+    /// Take what a check found from `checked`, a copy made before the check ran. Only the check's
+    /// own fields move across, so anything recorded here in the meantime is kept.
+    pub fn adopt_check(&mut self, checked: UpdateState) {
+        self.last_check = checked.last_check;
+        self.etag = checked.etag;
+        self.releases = checked.releases;
+        self.last_error = checked.last_error;
     }
 
     /// The newest version above `current`, from what was seen.
@@ -153,11 +168,71 @@ mod tests {
             }],
             last_error: None,
             announced: Some("v0.12.0".into()),
+            attempted: Some("0.12.0".into()),
+            failure_told: Some("0.12.0".into()),
+            ready_announced: Some("0.12.0".into()),
         };
         s.save(&paths);
         assert_eq!(UpdateState::load(&paths), s);
         std::fs::write(dir.path().join("update.json"), "{nope").unwrap();
         assert_eq!(UpdateState::load(&paths), UpdateState::default());
+    }
+
+    #[test]
+    fn adopting_a_check_keeps_what_was_recorded_meanwhile() {
+        // The check works on a copy taken before these were recorded.
+        let mut current = UpdateState {
+            last_check: Some(t(9)),
+            etag: Some("\"old\"".into()),
+            releases: Vec::new(),
+            last_error: Some("old failure".into()),
+            announced: Some("v0.12.0".into()),
+            attempted: Some("0.12.0".into()),
+            failure_told: Some("0.11.5".into()),
+            ready_announced: Some("0.12.0".into()),
+        };
+        let checked = UpdateState {
+            last_check: Some(t(10)),
+            etag: Some("\"new\"".into()),
+            releases: vec![SeenRelease {
+                tag: "v0.13.0".into(),
+                prerelease: true,
+            }],
+            last_error: Some("new failure".into()),
+            ..Default::default()
+        };
+        current.adopt_check(checked.clone());
+        assert_eq!(
+            current,
+            UpdateState {
+                last_check: checked.last_check,
+                etag: checked.etag,
+                releases: checked.releases,
+                last_error: checked.last_error,
+                announced: Some("v0.12.0".into()),
+                attempted: Some("0.12.0".into()),
+                failure_told: Some("0.11.5".into()),
+                ready_announced: Some("0.12.0".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn an_old_update_json_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::in_dir(dir.path());
+        std::fs::write(
+            dir.path().join("update.json"),
+            r#"{"last_check":"2026-11-25T09:00:00Z","etag":null,"releases":[],"last_error":null,"announced":"v0.12.0"}"#,
+        )
+        .unwrap();
+        let s = UpdateState::load(&paths);
+        assert_eq!(s.last_check, Some(t(9)));
+        assert_eq!(s.announced.as_deref(), Some("v0.12.0"));
+        assert_eq!(
+            (s.attempted, s.failure_told, s.ready_announced),
+            (None, None, None)
+        );
     }
 
     #[test]
