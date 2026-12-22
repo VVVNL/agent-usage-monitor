@@ -18,6 +18,9 @@ pub const INCOMING: &str = "incoming";
 /// Folder under `updates/` that holds a complete, verified download.
 pub const READY: &str = "ready";
 
+/// Where `promote` sets the older download aside until the new one is in place.
+const OLD: &str = "old";
+
 /// A download that was proven again from disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ready {
@@ -28,19 +31,54 @@ pub struct Ready {
 
 /// Make the finished download in `incoming` the ready one, replacing an older one.
 ///
-/// If this is interrupted, or fails part-way, the older download may be gone or incomplete. That
-/// is safe: `load` refuses anything incomplete and the update is downloaded again.
+/// The older one is set aside first and put back if the new one cannot be moved into place (on
+/// Windows a virus scanner may hold a file in it). If the program is stopped between the two moves
+/// there is no ready download, and the update is downloaded again.
 pub fn promote(updates: &Path) -> std::io::Result<()> {
+    promote_with(updates, |from, to| std::fs::rename(from, to))
+}
+
+fn promote_with(
+    updates: &Path,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let (incoming, ready) = (updates.join(INCOMING), updates.join(READY));
     // Before touching the older download, make sure there is something to replace it with.
     if !std::fs::symlink_metadata(&incoming)?.is_dir() {
         return Err(ErrorKind::NotADirectory.into());
     }
-    match std::fs::remove_dir_all(&ready) {
-        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
-        _ => {}
+    let old = updates.join(OLD);
+    if exists(&ready)? {
+        if exists(&old)? {
+            remove(&old)?;
+        }
+        rename(&ready, &old)?;
     }
-    std::fs::rename(incoming, ready)
+    if let Err(e) = rename(&incoming, &ready) {
+        let _ = rename(&old, &ready); // the first error is the one worth reporting
+        return Err(e);
+    }
+    let _ = remove(&old); // `clean` removes it if this fails
+    Ok(())
+}
+
+/// Is there anything at `path`, including a link that leads nowhere?
+fn exists(path: &Path) -> std::io::Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Remove a file, a folder with its contents, or a link (never what the link points to).
+fn remove(path: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path)?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        // On Windows a link to a folder is removed as a folder.
+        std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path))
+    }
 }
 
 /// The downloaded update, if there is one newer than `current`, proven again from disk: the list's
@@ -112,8 +150,13 @@ fn listed_installer(sums: &Sums, target: Target) -> Result<(String, Version), In
 }
 
 /// Remove everything in `updates` except, if `keep_ready`, the ready download. Best effort: what
-/// cannot be removed now is tried again next time. Links are removed, never followed.
+/// cannot be removed now is tried again next time. Links are removed, never followed; if `updates`
+/// itself is a link, nothing is touched.
 pub fn clean(updates: &Path, keep_ready: bool) {
+    // `read_dir` would follow a link and everything in the folder it leads to would be deleted.
+    if !std::fs::symlink_metadata(updates).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(updates) else {
         return;
     };
@@ -121,13 +164,7 @@ pub fn clean(updates: &Path, keep_ready: bool) {
         if keep_ready && entry.file_name() == READY {
             continue;
         }
-        let path = entry.path();
-        let _ = if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            std::fs::remove_dir_all(path)
-        } else {
-            // On Windows a link to a folder is removed as a folder.
-            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
-        };
+        let _ = remove(&entry.path());
     }
 }
 
@@ -376,6 +413,54 @@ mod tests {
             ],
             "nothing of the older download is mixed in"
         );
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clean_does_not_delete_through_a_linked_updates_folder() {
+        for keep_ready in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("precious"), b"x").unwrap();
+            let updates = tmp.path().join("updates");
+            std::os::unix::fs::symlink(outside.path(), &updates).unwrap();
+            clean(&updates, keep_ready);
+            assert!(outside.path().join("precious").exists());
+        }
+    }
+
+    #[test]
+    fn a_failed_promote_puts_the_older_download_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), READY, "0.12.0");
+        put(tmp.path(), INCOMING, "0.13.0");
+        // As when a virus scanner holds the new installer open on Windows.
+        let err = promote_with(tmp.path(), |from, to| {
+            if from.ends_with(INCOMING) {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            std::fs::rename(from, to)
+        })
+        .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+        let kept = load_win(tmp.path()).unwrap().expect("the older download");
+        assert_eq!(kept.version, v("0.12.0"));
+
+        // And the next attempt goes through.
+        promote(tmp.path()).unwrap();
+        assert_eq!(names(tmp.path()), [READY]);
+        assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
+    }
+
+    #[test]
+    fn promote_clears_what_an_interrupted_one_left() {
+        let tmp = tempfile::tempdir().unwrap();
+        put(tmp.path(), OLD, "0.11.19");
+        put(tmp.path(), READY, "0.12.0");
+        put(tmp.path(), INCOMING, "0.13.0");
+        promote(tmp.path()).unwrap();
+        assert_eq!(names(tmp.path()), [READY]);
         assert_eq!(load_win(tmp.path()).unwrap().unwrap().version, v("0.13.0"));
     }
 
