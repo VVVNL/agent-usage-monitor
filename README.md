@@ -63,7 +63,7 @@ this app never opens `~/.codex/auth.json`.
 - **No quota cost.** `/usage` makes no model call (zero tokens, zero cost in its own output).
 - **No telemetry, no backend, no conversation content.**
 
-## Update notifications (optional)
+## Updates (optional)
 
 The app can tell you when a newer version exists. It is **off until you say yes** (asked once, about 20
 seconds after the first start; Settings > Updates changes it). Once a day it asks GitHub for the list of
@@ -71,10 +71,15 @@ releases through the system's `curl`; the tray menu's "Check for updates…" and
 ask on demand. When a newer version exists the menu shows "Update available: X" and you get one
 notification. "Include beta versions" is on while every 0.x release is a pre-release.
 
+**Keep up to date automatically** (off by default; asked once, or Settings > Updates) goes further on copies that
+can replace themselves: a new version is downloaded and verified in the background, then the app asks
+**Install now** or **Later**. If you choose Later, it is verified again and installed the next time the app
+starts. A version that fails to install is not retried by itself.
+
 - **Windows, installed with the setup program:** the entry says "install…". After you confirm, the app
   downloads the installer from the release, **verifies the project's signature on the release's checksum
-  list and the installer's SHA-256**, runs it silently (no administrator rights) and restarts. Nothing is
-  downloaded or run without your click; if verification fails, nothing runs. Needs the release to carry
+  list and the installer's SHA-256**, runs it silently (no administrator rights) and restarts. Unless you switch on
+  automatic updates, nothing is downloaded or run without your click; if verification fails, nothing runs. Needs the release to carry
   `SHA256SUMS.txt.sig` and the program to have the project's public key built in.
 - **macOS, app in a writable folder (normally `/Applications`):** the entry says "install…". After you confirm,
   the app downloads the disk image, **verifies the signature on the release's macOS checksum list

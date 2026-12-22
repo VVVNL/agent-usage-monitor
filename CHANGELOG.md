@@ -4,6 +4,11 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Keep up to date automatically (optional, off by default).** A new version is downloaded and verified in the
+  background, then the app asks to install it; if you choose Later it is installed the next time the app starts.
+  Existing users are asked once. Only for copies that can replace themselves (installed Windows, macOS app in a
+  writable folder). Not yet proven by a real update between two releases, and untested on a Mac (D-013).
+
 ## 0.11.18
 
 - **Two columns on a wide widget.** From 448 px wide, Claude Code and Codex CLI sit side by side in one row;

@@ -116,6 +116,10 @@ users to install it by hand once (the app still announces it).
 **Testing an update end to end** needs two real releases (the running one and a newer one), for example 0.11.3
 installed and 0.11.4 published: run the setup of the older one, turn on Settings > Updates, click Check now,
 Install, and confirm the new version is running (`Settings` shows it) and `updates\` is gone.
+**Automatic updates** need the same two releases, with the older one containing the feature: install it, switch on
+"Keep up to date automatically", wait for "Version X is ready", choose Later, quit and start the app again, and
+confirm the new version is running, `updates\` holds nothing and `diagnostics.log` shows no refusal. Also cancel
+the installer window once and confirm the next start reports it and does not retry.
 On macOS: put the older app in `/Applications`, turn on Settings > Updates, choose "Check for updates…" >
 "install…", and confirm the new version starts, the menu bar item returns and `updates/` in the settings
 folder is gone (see the README pending item for what else to look at).

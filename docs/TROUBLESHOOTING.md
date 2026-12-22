@@ -85,7 +85,22 @@ changed**; install from the release page by hand. What the messages mean:
 | "download failed: …" | Network problem, `curl` missing, or the release has no such file |
 | "redirected away from GitHub" | The download was sent to a host outside GitHub; refused |
 
-Leftovers: the downloaded installer lives in `updates\` (macOS: `updates/`) in the settings folder and is deleted at the next start.
+Leftovers: downloads live in `updates\` (macOS: `updates/`) in the settings folder. At each start anything that is
+not a verified, still wanted download is deleted.
+
+### Automatic updates (Keep up to date automatically)
+
+- **The box is greyed out**: this copy cannot replace itself (portable zip, disk image, Downloads folder, or no
+  signing key built in).
+- **"The update to X did not finish"**: an install was tried and the old version is still running. It is not tried
+  again by itself; choose "Install X" in the tray menu or use the release page. The message can also appear if you
+  start the app while the installer is still working.
+- **Nothing is running after sign-in (Windows)**: if the installer was cancelled or failed during an install at
+  start, the old version is not restarted. Start the app from the Start menu; it will say what happened.
+- **A new version never becomes "ready"**: downloads that fail are only logged (`diagnostics.log`) and retried at
+  the next daily check. "Check for updates…" tries at once.
+- **A portable copy sharing the same settings folder** removes the installed copy's download when it starts; the
+  installed copy downloads it again.
 
 macOS: if the app closes and starts again as the old version, a notification at the next start says why. Typical
 reasons: "could not copy the new version" (the app's folder is not writable: move the app to `/Applications` or

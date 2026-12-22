@@ -38,6 +38,10 @@ notarized). The portable zip, an app running from the disk image or from Downloa
 release page instead. See [PRIVACY.md](PRIVACY.md#installing-an-update-setup-installed-windows-copies-and-macos-apps)
 for exactly what happens.
 
+Or turn on **Settings > Updates > Keep up to date automatically** (off by default): new versions download by
+themselves, you are asked to install, and a download you have not installed yet is installed the next time the app
+starts. Not available for the portable zip and other copies that cannot replace themselves.
+
 By hand: run the new installer over the old one (your settings are kept). Portable: replace the `.exe`.
 
 ## Option B: portable
@@ -114,6 +118,6 @@ not available.
 | `update.json` | the update check's last result (after the first check, daily or by hand) |
 | `startup-error.txt` | why the app could not start, if that ever happens |
 | `diagnostics-report.txt` | the Copy diagnostics report, only when there was no clipboard |
-| `updates\` | a downloaded update while it is being installed; deleted at the next start |
+| `updates\` | a downloaded update, with its signed checksum list, until it is installed |
 
 On macOS the same files are in `~/Library/Application Support/AgentUsageMonitor`.

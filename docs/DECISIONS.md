@@ -95,3 +95,13 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   "one line"), or keep 224 px (64 px wider than before, rejected by the owner). The 195 px for the longest full
   line is from the Windows renders in D-011; the short wording and the width rules are covered by unit tests, and
   renders of the Windows build at 180, 250, 447, 448 and 500 px were checked (2026-12-16); not yet seen live.
+- **D-013 Optional "Keep up to date automatically" (2026-12-22).** Owner wants the app to stay current with little
+  effort. Chosen: one opt-in switch that checks daily, downloads in the background, asks, and installs a waiting
+  download at the next start; rejected: three separate switches (easy to half-enable) and silent install while
+  running (the widget would vanish unannounced). The verified download keeps its signed checksum list and
+  signature so the **signature**, not a remembered hash, is checked again before anything runs. The version comes
+  from the signed file name only. An automatic install is recorded before it starts and not repeated, and does not
+  start if the record cannot be written, so a bad release cannot loop. A release is a beta if GitHub flags it or
+  its name does. A failed download waits for the next daily check. With the setting on, automatic checks no longer
+  show the "available" notification: the "ready" window is the announcement, so a download that keeps failing
+  shows only in the tray menu and Settings. Design: docs/superpowers/specs/2026-12-22-auto-update-design.md.

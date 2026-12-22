@@ -17,7 +17,8 @@ crates/
   update      optional "is there a newer release?" check: GitHub release list via the system `curl`,
               version rules, throttling, remembered result; and the verified download of the installer
               (setup-installed Windows copies) or disk image (macOS apps in a writable folder): signed
-              checksum list + SHA-256, Ed25519; on macOS
+              checksum list + SHA-256, Ed25519; `ready.rs` keeps a verified download on disk and proves it again before use (the
+              app's `autoupdate.rs` decides when to download, ask and install); on macOS
               also `macos.rs` and `macos/swap.sh`, the helper that replaces the app bundle after the app quits. The pure
               logic is tested with a scripted `curl`, the helper with stand-in tools; the shell only runs either after
               the user confirms

@@ -40,7 +40,7 @@ short states only.
 - It does not modify any Claude Code file or setting.
 - It does not read conversations, transcripts or project files.
 - It has no telemetry, analytics or crash reporting, and never downloads or installs anything unless you
-  confirm an update (see [Installing an update](#installing-an-update-setup-installed-windows-copies-and-macos-apps)).
+  confirm an update or switch on **Keep up to date automatically** (see [Installing an update](#installing-an-update-setup-installed-windows-copies-and-macos-apps)).
 - `--no-session-persistence` stops each refresh from writing a transcript file into `~/.claude`.
 - Running `/usage` makes no model call (zero tokens, zero cost), so refreshing does not use quota.
 
@@ -100,11 +100,14 @@ even with the daily check off.
   question can be answered "unchanged", the tags seen, the last error). Delete it any time.
 - **What it does with a newer version:** shows "Update available: X" in the tray menu and one notification.
   Choosing it opens the release page in your browser, **except** on a Windows copy installed with the setup
-  program or a macOS app in a writable folder (see below). The check itself never downloads, installs or runs anything.
+  program or a macOS app in a writable folder (see below). The check itself never downloads, installs or runs anything; only **Keep up to date automatically**
+  (off by default) adds an automatic download, described below.
 
 ### Installing an update (setup-installed Windows copies and macOS apps)
 
-Only after you choose "Update available: X — install…" and confirm "Install now". Then, still through `curl`
+Only after you choose "Update available: X — install…" and confirm "Install now", or, with **Keep up to date
+automatically** on, after a check finds a newer version (the download) and after you choose "Install now" or the
+next time the app starts (the install). Still through `curl`
 and only from `github.com` and GitHub's own download hosts over HTTPS:
 
 1. It downloads `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` from that release and checks the signature with the
@@ -115,8 +118,10 @@ and only from `github.com` and GitHub's own download hosts over HTTPS:
    itself; the installer replaces the program in your user folder and starts the new version. No
    administrator rights. Settings and cache are kept.
 
-The downloads go to `updates\` (macOS: `updates/`) in the settings folder and are deleted afterwards. Closing the window while it
-downloads cancels the install. The portable zip only opens the release page. Nothing about your usage is sent.
+The downloads go to `updates\` (macOS: `updates/`) in the settings folder. A verified download is kept there, with
+its signed checksum list and signature, until it is installed, so the signature and hash can be checked again
+right before it runs. Closing the window while it downloads cancels the install (with automatic updates on, the
+download is kept for later). The portable zip only opens the release page. Nothing about your usage is sent.
 
 **macOS** works the same way with its own files: `SHA256SUMS-macos.txt` and `SHA256SUMS-macos.txt.sig`, then
 the universal `.dmg`. After you confirm, the app quits and a small helper script (`updates/swap.sh`, written
@@ -126,5 +131,13 @@ app and deletes the old one. If anything fails the old app stays (or is put back
 the reason is shown once as a notification at the next start. It needs no administrator rights when the app's
 folder is writable by you. Files downloaded this way should carry no quarantine mark (`curl` does not set one; not yet
 observed on a Mac); the app is not notarized (no Apple Developer ID or notarization secrets are set yet).
+**Keep up to date automatically** is off until you say yes (asked once, or Settings > Updates). With it on the
+app checks daily, downloads a newer version by itself, shows "Version X is ready" with **Install now** and
+**Later**, and installs a download still waiting when the app next starts (usually your next sign-in), after
+verifying it again. It never installs while running without your click. A version whose install did not take
+effect is not tried again by itself. Turning the setting off deletes the download. Portable and other copies that
+cannot replace themselves are not offered it.
+
 - Frequency: at most once every 24 hours, plus your own clicks (at most one request a minute). Installing
-  an update makes three more requests (two small files and the installer), only when you ask.
+  an update makes three more requests (two small files and the installer), only when you ask, or automatically once per new version with automatic updates on (a failed download is
+  tried again at the next daily check, or after a restart).
