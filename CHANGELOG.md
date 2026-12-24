@@ -4,6 +4,10 @@ All notable changes. Versions before 1.0 are betas.
 
 ## Unreleased
 
+- **Fixed: no Claude limits with Claude Code's new `/usage` wording.** It now adds how far through the window you are
+  (`25% used · 1h 14m of 5h · resets …`), which the app rejected as "could not parse provider output". Both wordings
+  are read.
+
 ## 0.11.19
 
 - **Fixed: the update question and update windows could cut off their buttons.** They were sized as if their text
