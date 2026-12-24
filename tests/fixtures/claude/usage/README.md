@@ -9,6 +9,7 @@ Personal data (email, org, ids, paths, MCP server name) is redacted.
 | text_high_82pct.txt | high usage | Hand-copied from an earlier same-day run; reset time was before the 28% capture, so also shows window rollover |
 | text_logged_out.txt | no login | Run with an empty CLAUDE_CONFIG_DIR. Exit code 0, no limit lines, only a cost summary |
 | text_mac_at_format.txt | newer wording | Captured 2026-11-26 on a Mac (real Claude Code, version not recorded). Reset times read `Nov 26 at 12:19am`: no comma, with `at`. No model-weekly line |
+| text_progress_format.txt | newer wording | Captured 2026-12-24 on Linux (WSL); Claude Code 2.1.336, 2.1.353 and 2.1.355 all print it. Adds `1h 14m of 5h` or `day 5 of 7` before the reset time. No model-weekly line. Shortened, server name replaced |
 | json_normal.json | `--output-format json` | Limit text sits in `.result`; usage/cost fields all zero |
 | auth_status_team.json | `claude auth status` | Structured JSON: loggedIn, subscriptionType, loginExpiresAt |
 

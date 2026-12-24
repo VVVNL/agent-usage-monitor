@@ -2,7 +2,7 @@
 
 Every feature or function discussed, built or not. Unbuilt items stay here as notes; an item is marked
 **Dropped** (never deleted) only when the owner says so. Decisions are in [DECISIONS.md](DECISIONS.md).
-Last updated 2026-12-10. **Shelved** = parked on the owner's request, kept for later; **Dropped** = decided against.
+Last updated 2026-12-24. **Shelved** = parked on the owner's request, kept for later; **Dropped** = decided against.
 
 | Item | Status | Notes |
 |---|---|---|
@@ -25,6 +25,7 @@ Last updated 2026-12-10. **Shelved** = parked on the owner's request, kept for l
 | Tray icon shows the weekly limit too: a strip under the session bar, per provider (a weekly-only provider is a plain full-height bar); macOS text `session|weekly%` | Built (2026-12-07; D-008, released in 0.11.9) | Owner chose option 8 of a mock-up. Seen on a real machine: weekly 100%, session 4%, icon green at 4%. Rendered with the real drawing code and unit tested; not yet seen on a live tray or menu bar. A "limit reached" alert at 100% is still unchecked |
 | macOS "desktop mode": widget on the desktop layer behind windows, on every space (like the Weather widget) | Shelved (2026-12-01) | Owner asked to shelve it, not drop it. Notes if revived: small change in `aum-platform` (desktop window level, all spaces); behaviour unverified, needs a try on a real Mac. The WidgetKit row below is the heavier alternative |
 | Native macOS WidgetKit widget | Idea | Swift extension, needs Apple team signing and an App Group; not live; large |
+| Fix: read the new `/usage` wording (`25% used · 1h 14m of 5h · resets …`, `60% used · day 5 of 7 · resets …`) | Built, not yet released (2026-12-24) | Releases up to 0.11.19 reject it and show no Claude limits. Seen on Linux (WSL) with Claude Code 2.1.336, 2.1.353 and 2.1.355, so it does not follow the version there; the installed Windows app still read its limits the same day, and why is not known. Not yet seen: a model's weekly line, or the first minutes of a session, in this wording |
 | `status.json` and `aum status` for prompts, status bars, command palette | Idea, recommended next | Foundation for the PowerToys Command Palette extension (docs/research) |
 | Smarter alerts: run-out-before-reset, per-provider thresholds, quiet hours, snooze | Idea | Builds on the stateless estimate |
 | Settings export / import (shared settings only, not machine-specific ones) | Idea | For people using several computers |

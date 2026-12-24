@@ -7,7 +7,12 @@
 //! Current week (Fable): 0% used · resets Nov 15, 6am (Europe/London)
 //! ```
 //! A newer wording separates date and time with " at" instead of a comma
-//! (`resets Nov 26 at 12:19am (Europe/London)`); both are accepted.
+//! (`resets Nov 26 at 12:19am (Europe/London)`); both are accepted. So is the wording first seen on
+//! 2026-12-24, which adds how far through the window it is:
+//! ```text
+//! Current session: 25% used · 1h 14m of 5h · resets Dec 24, 9:40pm (Europe/London)
+//! Current week (all models): 60% used · day 5 of 7 · resets Dec 27, 6am (Europe/London)
+//! ```
 //! Anything else is reported back as unrecognised. A missing limit is never
 //! turned into 0%.
 
@@ -21,7 +26,10 @@ use serde::Deserialize;
 
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^Current (session|week)(?: \(([^)]+)\))?: (\d{1,3})% used · resets (.+?) \(([A-Za-z0-9_+\-/]+)\)\s*$",
+        r"(?x)^Current\ (session|week)(?:\ \(([^)]+)\))?:\ (\d{1,3})%\ used
+        # How far through the window it is: 1h 14m of 5h, or day 5 of 7. Checked but not used.
+        (?:\ ·\ (?:<?\d+[dhm](?:\ \d+[dhm])*\ of\ \d+[dhm]|day\ \d+\ of\ \d+))?
+        \ ·\ resets\ (.+?)\ \(([A-Za-z0-9_+\-/]+)\)\s*$",
     )
     .expect("valid regex")
 });
@@ -391,6 +399,56 @@ mod tests {
             "at 4:10pm",
         ] {
             assert_eq!(parse_reset(bad, tz, now), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn newer_wording_with_progress_through_the_window_is_read() {
+        let text = include_str!("../../../../tests/fixtures/claude/usage/text_progress_format.txt");
+        let parsed = parse_usage(text, utc(2026, 12, 24, 17, 55)).unwrap();
+        assert_eq!(parsed.unrecognized, Vec::<String>::new());
+        let read: Vec<_> = parsed
+            .windows
+            .iter()
+            .map(|w| (w.kind.clone(), w.used_percent, w.resets_at))
+            .collect();
+        // London is on GMT in December, so local time equals UTC.
+        assert_eq!(
+            read,
+            [
+                (WindowKind::Session, 25, utc(2026, 12, 24, 21, 40)),
+                (WindowKind::Weekly, 60, utc(2026, 12, 27, 6, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_progress_may_stand_between_the_percentage_and_the_reset_time() {
+        let line = |middle: &str| {
+            let text = format!("Current week (Opus): 7% used · {middle}resets Dec 27, 6am (UTC)");
+            parse_usage(&text, utc(2026, 12, 24, 12, 0))
+        };
+        for progress in [
+            "",
+            "14m of 5h · ",
+            "2h of 5h · ",
+            "<1m of 5h · ",
+            "day 1 of 7 · ",
+        ] {
+            let w = &line(progress).unwrap().windows[0];
+            assert_eq!(w.kind, WindowKind::WeeklyModel("Opus".into()), "{progress}");
+            assert_eq!(w.used_percent, 7, "{progress}");
+            assert_eq!(w.resets_at, utc(2026, 12, 27, 6, 0), "{progress}");
+        }
+        for other in [
+            "30% of extra usage · ",
+            "of 5h · ",
+            "day five of 7 · ",
+            "1h 14m · ",
+            "1h of 5h · 2h of 5h · ",
+            "1h of 5h ",
+        ] {
+            assert!(line(other).is_err(), "{other}");
         }
     }
 }
