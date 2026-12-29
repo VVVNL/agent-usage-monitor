@@ -82,7 +82,7 @@ There is no Linux tray app yet. The `aum` tool prints the same limits in a termi
 ```bash
 tar -xzf aum-<version>-linux-x64.tar.gz
 ./aum-<version>-linux-x64/aum            # Claude Code
-./aum-<version>-linux-x64/aum --json     # machine-readable
+./aum-<version>-linux-x64/aum --json     # machine-readable; "resets_at": null = not started
 ./aum-<version>-linux-x64/aum --codex    # Codex CLI (experimental)
 ./aum-<version>-linux-x64/aum --claude --codex   # both
 ```

@@ -14,6 +14,9 @@ Personal data (email, org, ids, paths, MCP server name) is redacted.
 | json_normal.json | `--output-format json` | Limit text sits in `.result`; usage/cost fields all zero |
 | auth_status_team.json | `claude auth status` | Structured JSON: loggedIn, subscriptionType, loginExpiresAt |
 
+A session that has not started (`Current session: 0% used`, no reset time) has no file here: only that line is known,
+from the Windows app's log on 2026-12-29, so the parser tests hold it inline.
+
 Not yet captured (to be added as clearly marked synthetic fixtures in Phase 1):
 100% / exhausted, no model-weekly line, multiple model-weekly lines, expired login,
 non-English or changed wording, non-London timezone, year rollover.

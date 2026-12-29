@@ -84,6 +84,13 @@ fn window_row(w: &UsageWindow, now: DateTime<Utc>) -> String {
             w.used_percent,
             format_countdown(d)
         ),
+        None if w.is_not_started() => {
+            format!(
+                "{:<16} {:>3}%   not started",
+                w.kind.label(),
+                w.used_percent
+            )
+        }
         // The window has rolled over since this value was read: do not show it as current.
         None => format!("{:<16}  —    reset passed, refreshing", w.kind.label()),
     }
@@ -724,5 +731,21 @@ mod tests {
     fn no_providers_gives_no_gauges() {
         let m = build(&[], now(), IV);
         assert!(m.gauges.is_empty());
+    }
+
+    #[test]
+    fn a_session_that_has_not_started_is_a_current_zero() {
+        let st = state(
+            vec![
+                UsageWindow::not_started(WindowKind::Session, Provenance::Official),
+                w(WindowKind::Weekly, 34, 6000),
+            ],
+            now(),
+            ConnectionStatus::Connected,
+        );
+        let m = build(&[st], now(), IV);
+        assert_eq!(m.sections[0].rows[0], "Session            0%   not started");
+        assert_eq!(m.icon_percent, Some(0));
+        assert!(m.tooltip.contains("Session 0%"), "{}", m.tooltip);
     }
 }

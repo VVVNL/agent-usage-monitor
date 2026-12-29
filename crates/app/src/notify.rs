@@ -3,7 +3,8 @@
 //! Rules
 //! - Usage alerts fire once per limit window per level (warn, critical, exhausted).
 //!   If usage jumps past several levels, only the highest is announced.
-//! - Reset alerts fire when a window that had reached the warn level rolls over.
+//! - Reset alerts fire once when a window that had reached the warn level rolls over, or ends
+//!   without a new one starting.
 //! - Error alerts fire for sign-in problems and unreadable provider output, at most
 //!   once per cooldown, and re-arm after the provider has been healthy again.
 //! - Offline and rate-limit states never alert, and stale data never triggers alerts.
@@ -226,14 +227,32 @@ impl Engine {
             let kind = kind_key(&w.kind);
             let label = w.kind.label();
             let p = w.used_percent;
+            let reset_alert = || Notification {
+                title: format!("{name}: {label} limit reset"),
+                body: format!("Usage is back to {p}%."),
+            };
+
+            // Not started: the last window ended and no new one has opened, so there is no new reset
+            // time to mark. The ended window's own one is used, under a tag of its own because
+            // "reset" at that time says that window opened.
+            let Some(resets_at) = w.resets_at else {
+                if let Some(s) = self.seen.remove(&(id, w.kind.clone())) {
+                    if s.percent >= warn && cfg.reset && !self.already(id, &kind, "ended", s.anchor)
+                    {
+                        self.mark(id, &kind, "ended", s.anchor);
+                        out.push(reset_alert());
+                    }
+                }
+                continue;
+            };
 
             // Which limit window is this? Keep the first-seen reset time as its anchor so
             // one-minute jitter does not look like a new window.
             let key = (id, w.kind.clone());
             let prev = self.seen.get(&key).cloned();
             let anchor = match &prev {
-                Some(s) if (w.resets_at - s.anchor).abs() < SAME_WINDOW => s.anchor,
-                _ => w.resets_at,
+                Some(s) if (resets_at - s.anchor).abs() < SAME_WINDOW => s.anchor,
+                _ => resets_at,
             };
 
             // Rolled over from a window that had reached the warn level?
@@ -242,12 +261,10 @@ impl Engine {
                     && s.percent >= warn
                     && cfg.reset
                     && !self.already(id, &kind, "reset", anchor)
+                    && !self.already(id, &kind, "ended", s.anchor)
                 {
                     self.mark(id, &kind, "reset", anchor);
-                    out.push(Notification {
-                        title: format!("{name}: {label} limit reset"),
-                        body: format!("Usage is back to {p}%."),
-                    });
+                    out.push(reset_alert());
                 }
             }
             self.seen.insert(key, Seen { anchor, percent: p });
@@ -754,5 +771,62 @@ mod tests {
         assert_eq!(format_run(d(5)), "5s");
         assert_eq!(format_run(d(65)), "1m 05s");
         assert_eq!(format_run(d(3_780)), "1h 03m");
+    }
+
+    fn not_started() -> ProviderState {
+        state(vec![UsageWindow::not_started(
+            WindowKind::Session,
+            Provenance::Official,
+        )])
+    }
+
+    #[test]
+    fn a_busy_session_that_ends_without_a_new_one_starting_announces_the_reset_once() {
+        let mut e = Engine::new();
+        let r = t0() + mins(10);
+        eval(&mut e, &session(80, r), t0());
+        let n = eval(&mut e, &not_started(), t0() + mins(12));
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].title, "Claude Code: Session limit reset");
+        assert_eq!(n[0].body, "Usage is back to 0%.");
+        // Still unused, then the next session starts: nothing more to say.
+        assert!(eval(&mut e, &not_started(), t0() + mins(17)).is_empty());
+        let next = t0() + mins(330);
+        assert!(eval(&mut e, &session(1, next), t0() + mins(30)).is_empty());
+        // The new session has its own alerts.
+        assert_eq!(eval(&mut e, &session(80, next), t0() + mins(60)).len(), 1);
+    }
+
+    #[test]
+    fn a_reset_into_a_busy_session_does_not_hide_that_sessions_own_reset() {
+        let mut e = Engine::new();
+        let (a, b) = (t0() + mins(10), t0() + mins(310));
+        eval(&mut e, &session(80, a), t0());
+        assert_eq!(eval(&mut e, &session(1, b), t0() + mins(12)).len(), 1);
+        eval(&mut e, &session(80, b), t0() + mins(200));
+        let n = eval(&mut e, &not_started(), t0() + mins(312));
+        assert_eq!(n.len(), 1, "{n:?}");
+    }
+
+    #[test]
+    fn a_quiet_or_unseen_session_that_has_not_started_is_silent() {
+        let mut e = Engine::new();
+        assert!(eval(&mut e, &not_started(), t0()).is_empty());
+        eval(&mut e, &session(20, t0() + mins(10)), t0());
+        assert!(eval(&mut e, &not_started(), t0() + mins(12)).is_empty());
+    }
+
+    #[test]
+    fn a_flickering_not_started_reading_announces_one_reset_per_window() {
+        let mut e = Engine::new();
+        let r = t0() + mins(60);
+        eval(&mut e, &session(80, r), t0());
+        assert_eq!(eval(&mut e, &not_started(), t0() + mins(5)).len(), 1);
+        assert!(eval(&mut e, &session(80, r), t0() + mins(10)).is_empty());
+        assert!(eval(&mut e, &not_started(), t0() + mins(30)).is_empty());
+        // Nor again when the next window opens after another flicker.
+        assert!(eval(&mut e, &session(80, r), t0() + mins(50)).is_empty());
+        let next = t0() + mins(365);
+        assert!(eval(&mut e, &session(1, next), t0() + mins(65)).is_empty());
     }
 }

@@ -20,7 +20,7 @@ pub struct BarRow {
     /// `None` when the value must not be shown as current (window rolled over).
     pub percent: Option<u8>,
     pub level: Level,
-    /// "resets in 4h 04m" or "reset passed, refreshing".
+    /// "resets in 4h 04m", "not started" or "reset passed, refreshing".
     pub detail: String,
     /// The pace estimate ("→ ~84%" or "→ full in ~1h 44m"), shown after the reset time on the same
     /// line; empty when none applies: too early
@@ -177,6 +177,7 @@ fn section(st: &ProviderState, now: DateTime<Utc>, interval: Duration) -> Widget
                     format!("resets in {}", format_countdown(d)),
                     format!("{} left", format_countdown(d)),
                 ),
+                None if w.is_not_started() => ("not started".to_owned(), "not started".to_owned()),
                 None => {
                     let passed = "reset passed, refreshing".to_owned();
                     (passed.clone(), passed)
@@ -720,5 +721,26 @@ mod tests {
             build(&[expired], now(), Duration::from_secs(300)).sections[0].reset_credits,
             ""
         );
+    }
+
+    #[test]
+    fn a_session_that_has_not_started_shows_zero_and_no_countdown() {
+        let st = state(
+            vec![
+                UsageWindow::not_started(WindowKind::Session, Provenance::Official),
+                w(WindowKind::Weekly, 34, 6000),
+            ],
+            ConnectionStatus::Connected,
+            0,
+        );
+        let m = build(&[st], now(), IV);
+        let b = &m.sections[0].bars[0];
+        assert_eq!((b.percent, b.level), (Some(0), Level::Ok));
+        assert_eq!(
+            (&*b.detail, &*b.detail_short),
+            ("not started", "not started")
+        );
+        assert_eq!((&*b.forecast, b.projected_percent), ("", None));
+        assert_eq!(m.sections[0].compact, "Claude Code  0% · 34%");
     }
 }

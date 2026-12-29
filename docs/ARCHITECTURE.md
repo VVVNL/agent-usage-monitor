@@ -42,6 +42,7 @@ claude agents --json --(collector::activity)--> activity counts --> tray dot, wi
   Missing data stays missing: the UI shows "no data" or a dash, never a made-up value.
 - **Stale handling.** The last good snapshot is kept through failures and flagged stale after two
   refresh intervals. A window whose reset time has passed is shown as "reset passed", not as current.
+  A window with no reset time has not started: a current 0%, shown as "not started" (D-014).
 - **No continuous repaint.** The UI updates on collector events plus one 60-second tick for countdowns;
   unchanged widget data does not repaint.
 
