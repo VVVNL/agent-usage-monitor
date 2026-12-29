@@ -13,6 +13,7 @@
 //! Current session: 25% used · 1h 14m of 5h · resets Dec 24, 9:40pm (Europe/London)
 //! Current week (all models): 60% used · day 5 of 7 · resets Dec 27, 6am (Europe/London)
 //! ```
+//! A reset in the next year is printed with the year (`resets Jan 3, 2027, 6am (Europe/London)`).
 //! Anything else is reported back as unrecognised. A missing limit is never
 //! turned into 0%.
 
@@ -36,7 +37,8 @@ static LINE: LazyLock<Regex> = LazyLock::new(|| {
 
 static RESET: LazyLock<Regex> = LazyLock::new(|| {
     // "Nov 10, 4:10pm" (Claude Code 2.1.322) or "Nov 26 at 12:19am" (seen on a Mac on 2026-11-26).
-    Regex::new(r"^([A-Z][a-z]{2}) (\d{1,2})(?:,| at) (\d{1,2})(?::(\d{2}))?(am|pm)$")
+    // A reset in another year has the year: "Jan 3, 2027, 6am" (seen on 2026-12-29).
+    Regex::new(r"^([A-Z][a-z]{2}) (\d{1,2})(?:, (\d{4}))?(?:,| at) (\d{1,2})(?::(\d{2}))?(am|pm)$")
         .expect("valid regex")
 });
 
@@ -104,21 +106,22 @@ fn parse_line(line: &str, now: DateTime<Utc>) -> Option<UsageWindow> {
     ))
 }
 
-/// "Nov 10, 4:10pm" / "Nov 15 at 6am" in `tz`, with the year inferred.
+/// "Nov 10, 4:10pm" / "Nov 15 at 6am" / "Jan 3, 2027, 6am" in `tz`.
 ///
-/// Reset times are always in the near future, so the year is the current
+/// A year that is printed is used as it is. Otherwise it is inferred:
+/// reset times are always in the near future, so the year is the current
 /// local year unless that would put the date more than a day in the past
 /// (e.g. "Jan 2" seen on Dec 30), in which case it is the next year.
 pub fn parse_reset(text: &str, tz: Tz, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let c = RESET.captures(text)?;
     let month = month_number(&c[1])?;
     let day: u32 = c[2].parse().ok()?;
-    let hour12: u32 = c[3].parse().ok()?;
-    let minute: u32 = c.get(4).map_or(Some(0), |m| m.as_str().parse().ok())?;
+    let hour12: u32 = c[4].parse().ok()?;
+    let minute: u32 = c.get(5).map_or(Some(0), |m| m.as_str().parse().ok())?;
     if !(1..=12).contains(&hour12) || minute > 59 {
         return None;
     }
-    let hour = match (&c[5], hour12) {
+    let hour = match (&c[6], hour12) {
         ("am", 12) => 0,
         ("am", h) => h,
         (_, 12) => 12,
@@ -133,6 +136,9 @@ pub fn parse_reset(text: &str, tz: Tz, now: DateTime<Utc>) -> Option<DateTime<Ut
         Some(local.with_timezone(&Utc))
     };
 
+    if let Some(year) = c.get(3) {
+        return build(year.as_str().parse().ok()?);
+    }
     let this_year = build(local_year)?;
     if this_year < now - Duration::days(1) {
         build(local_year + 1)
@@ -449,6 +455,37 @@ mod tests {
             "1h of 5h ",
         ] {
             assert!(line(other).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_reset_in_the_next_year_is_printed_with_the_year() {
+        let text = include_str!("../../../../tests/fixtures/claude/usage/text_year_format.txt");
+        let parsed = parse_usage(text, utc(2026, 12, 29, 9, 40)).unwrap();
+        assert_eq!(parsed.unrecognized, Vec::<String>::new());
+        let resets: Vec<_> = parsed.windows.iter().map(|w| w.resets_at).collect();
+        assert_eq!(resets, [utc(2026, 12, 29, 14, 20), utc(2027, 1, 3, 6, 0)]);
+    }
+
+    #[test]
+    fn a_printed_year_is_used_as_it_is() {
+        let tz: Tz = "UTC".parse().unwrap();
+        let now = utc(2026, 12, 29, 12, 0);
+        let next = Some(utc(2027, 1, 3, 6, 0));
+        for text in ["Jan 3, 2027, 6am", "Jan 3, 2027 at 6am", "Jan 3, 6am"] {
+            assert_eq!(parse_reset(text, tz, now), next, "{text}");
+        }
+        // Read a moment after the reset, in the new year: not moved on by another year.
+        let later = utc(2027, 1, 5, 0, 0);
+        assert_eq!(parse_reset("Jan 3, 2027, 6am", tz, later), next);
+        for bad in [
+            "Jan 3, 27, 6am",
+            "Jan 3 2027, 6am",
+            "Jan 3, 2027 6am",
+            "Jan 3, 2027",
+            "Feb 29, 2027, 6am",
+        ] {
+            assert_eq!(parse_reset(bad, tz, now), None, "{bad}");
         }
     }
 }

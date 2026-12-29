@@ -7,6 +7,8 @@ All notable changes. Versions before 1.0 are betas.
 - **Fixed: no Claude limits with Claude Code's new `/usage` wording.** It now adds how far through the window you are
   (`25% used · 1h 14m of 5h · resets …`), which the app rejected as "could not parse provider output". Both wordings
   are read.
+- **Fixed: a limit that resets in the new year was not read.** Claude Code then prints the year as well
+  (`resets Jan 3, 2027, 6am`).
 
 ## 0.11.19
 
