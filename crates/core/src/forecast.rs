@@ -39,7 +39,7 @@ impl WindowKind {
     }
 }
 
-/// `None` when no forecast applies: the window's length is unknown, its reset has passed (the value
+/// `None` when no forecast applies: the window has not started, its length is unknown, its reset has passed (the value
 /// is out of date), or the limit is already reached.
 pub fn forecast(window: &UsageWindow, now: DateTime<Utc>) -> Option<Forecast> {
     let length = window.kind.length()?.as_secs_f64();

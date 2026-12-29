@@ -108,3 +108,10 @@ D-005 (keep the widget on top) is recorded on the shelved branch `shelved/keep-w
   is deleted, so withdrawing a bad release stops it (limitation: with betas off, five newer betas would push the
   stable release off the list the app keeps, with the same effect). Folder renames are retried, because a virus
   scanner can hold a new installer briefly. Design: docs/superpowers/specs/2026-12-22-auto-update-design.md.
+- **D-014 A window without a reset time is "not started", only at exactly 0% (2026-12-29).** Before the first use
+  Claude Code prints `Current session: 0% used` and no reset time. `UsageWindow.resets_at` is therefore optional, and
+  empty means "not started": a current 0%, no countdown, no pace estimate. Any other percentage without a reset time
+  stays unrecognised, because there the time is missing rather than absent. Alternatives: invent a reset time five
+  hours ahead (a made-up value), or leave the line out (the session disappears, and with it the icon's value). Codex
+  is unchanged: a window without a reset time is still skipped and reported, as no such case has been seen there. A
+  version before 0.11.20 cannot read a cache holding such a window; it sets the file aside and reads the limits again.

@@ -5,7 +5,7 @@ subscription limits you have used (session, weekly and any model-specific limit)
 which Claude Code sessions are working right now, with alerts before you run out. **Codex CLI** limits are
 supported experimentally.
 
-**Status: 0.11.19 beta.** Download from [GitHub Releases](https://github.com/VVVNL/agent-usage-monitor/releases).
+**Status: 0.11.20 beta.** Download from [GitHub Releases](https://github.com/VVVNL/agent-usage-monitor/releases).
 Website: <https://vvvnl.github.io/agent-usage-monitor/>.
 
 ### Platforms
@@ -150,7 +150,7 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
   The bar also carries the estimate in words (`Expected about 84% by the reset`) as its accessible description. It needs no history, so
   it reads the same on every computer for the same account. It is an **estimate**: it assumes the average
   rate since the window opened continues, usage comes in bursts, and percentages are whole numbers. It is not
-  shown in the first 10% of a window, for a window of unknown length, when the limit is already reached, or
+  shown in the first 10% of a window, for a window of unknown length, when it has not started, when the limit is already reached, or
   when the data is stale or the provider is in error (old numbers would mislead).
 - **Copy diagnostics** (Settings > Help): copies a short report for bug reports: versions (this app, `claude`,
   `codex`), what each provider says, the limit lines it could not read, which settings are on and the app's
@@ -172,7 +172,8 @@ out to keep it visible). Hover for the numbers; right-click for the menu.
 ## Known limitations
 
 - It depends on the **text format** of `/usage`. Two wordings of the reset time are understood
-  (`resets Nov 10, 4:10pm` and the newer `resets Nov 26 at 12:19am`); if Anthropic changes it again, the parser shows
+  (`resets Nov 10, 4:10pm` and the newer `resets Nov 26 at 12:19am`), with or without a year and the progress through
+  the window (`1h 14m of 5h`). `0% used` with no reset time is shown as "not started". If Anthropic changes it again, the parser shows
   "unrecognised output" or "no data" rather than guessing. Fixtures live in
   `tests/fixtures/claude/usage`.
 - Percentages are whole numbers (all Claude Code prints), and reset times can wobble by a minute
@@ -385,7 +386,7 @@ These were deliberately deferred and must be done before 1.0:
 | 0.2 | Floating widget |
 | 0.9 | Settings, alerts, launch at login, installer, documentation |
 | 0.10 | Codex CLI provider, macOS support (both unproven on real hardware/software) |
-| **0.11 (this, 0.11.19)** | Session activity (working / needs input / finished) with the WSL bridge, Claude Code only; release builds for Windows, macOS and Linux (`aum`); optional update notifications; website |
+| **0.11 (this, 0.11.20)** | Session activity (working / needs input / finished) with the WSL bridge, Claude Code only; release builds for Windows, macOS and Linux (`aum`); optional update notifications; website |
 | 1.0 | After the pending verification above |
 | later | Code signing, Codex session activity (through Codex hooks), a Linux tray app |
 

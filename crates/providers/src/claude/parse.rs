@@ -13,7 +13,12 @@
 //! Current session: 25% used · 1h 14m of 5h · resets Dec 24, 9:40pm (Europe/London)
 //! Current week (all models): 60% used · day 5 of 7 · resets Dec 27, 6am (Europe/London)
 //! ```
-//! Anything else is reported back as unrecognised. A missing limit is never
+//! A reset in the next year is printed with the year (`resets Jan 3, 2027, 6am (Europe/London)`).
+//! Before the first use there is no window yet, and so no reset time:
+//! ```text
+//! Current session: 0% used
+//! ```
+//! Only exactly 0% may lack a reset time. Anything else is reported back as unrecognised. A missing limit is never
 //! turned into 0%.
 
 use std::sync::LazyLock;
@@ -21,7 +26,7 @@ use std::sync::LazyLock;
 use aum_core::{Provenance, ProviderError, UsageWindow, WindowKind};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde::Deserialize;
 
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
@@ -34,9 +39,15 @@ static LINE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
+/// Nothing used yet, so no window is open and no reset time is printed (seen on 2026-12-29).
+static NOT_STARTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^Current (session|week)(?: \(([^)]+)\))?: 0% used$").expect("valid regex")
+});
+
 static RESET: LazyLock<Regex> = LazyLock::new(|| {
     // "Nov 10, 4:10pm" (Claude Code 2.1.322) or "Nov 26 at 12:19am" (seen on a Mac on 2026-11-26).
-    Regex::new(r"^([A-Z][a-z]{2}) (\d{1,2})(?:,| at) (\d{1,2})(?::(\d{2}))?(am|pm)$")
+    // A reset in another year has the year: "Jan 3, 2027, 6am" (seen on 2026-12-29).
+    Regex::new(r"^([A-Z][a-z]{2}) (\d{1,2})(?:, (\d{4}))?(?:,| at) (\d{1,2})(?::(\d{2}))?(am|pm)$")
         .expect("valid regex")
 });
 
@@ -83,13 +94,14 @@ pub fn parse_usage(text: &str, now: DateTime<Utc>) -> Result<Parsed, ProviderErr
 }
 
 fn parse_line(line: &str, now: DateTime<Utc>) -> Option<UsageWindow> {
+    if let Some(c) = NOT_STARTED.captures(line) {
+        return Some(UsageWindow::not_started(
+            window_kind(&c)?,
+            Provenance::Official,
+        ));
+    }
     let c = LINE.captures(line)?;
-    let kind = match (&c[1], c.get(2).map(|m| m.as_str())) {
-        ("session", None) => WindowKind::Session,
-        ("week", None | Some("all models")) => WindowKind::Weekly,
-        ("week", Some(model)) => WindowKind::WeeklyModel(model.to_owned()),
-        _ => return None,
-    };
+    let kind = window_kind(&c)?;
     let percent: u32 = c[3].parse().ok()?;
     if percent > 100 {
         return None;
@@ -104,21 +116,32 @@ fn parse_line(line: &str, now: DateTime<Utc>) -> Option<UsageWindow> {
     ))
 }
 
-/// "Nov 10, 4:10pm" / "Nov 15 at 6am" in `tz`, with the year inferred.
+/// Which limit a line describes, from the first two groups of [`LINE`] and [`NOT_STARTED`].
+fn window_kind(c: &Captures) -> Option<WindowKind> {
+    match (&c[1], c.get(2).map(|m| m.as_str())) {
+        ("session", None) => Some(WindowKind::Session),
+        ("week", None | Some("all models")) => Some(WindowKind::Weekly),
+        ("week", Some(model)) => Some(WindowKind::WeeklyModel(model.to_owned())),
+        _ => None,
+    }
+}
+
+/// "Nov 10, 4:10pm" / "Nov 15 at 6am" / "Jan 3, 2027, 6am" in `tz`.
 ///
-/// Reset times are always in the near future, so the year is the current
+/// A year that is printed is used as it is. Otherwise it is inferred:
+/// reset times are always in the near future, so the year is the current
 /// local year unless that would put the date more than a day in the past
 /// (e.g. "Jan 2" seen on Dec 30), in which case it is the next year.
 pub fn parse_reset(text: &str, tz: Tz, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let c = RESET.captures(text)?;
     let month = month_number(&c[1])?;
     let day: u32 = c[2].parse().ok()?;
-    let hour12: u32 = c[3].parse().ok()?;
-    let minute: u32 = c.get(4).map_or(Some(0), |m| m.as_str().parse().ok())?;
+    let hour12: u32 = c[4].parse().ok()?;
+    let minute: u32 = c.get(5).map_or(Some(0), |m| m.as_str().parse().ok())?;
     if !(1..=12).contains(&hour12) || minute > 59 {
         return None;
     }
-    let hour = match (&c[5], hour12) {
+    let hour = match (&c[6], hour12) {
         ("am", 12) => 0,
         ("am", h) => h,
         (_, 12) => 12,
@@ -133,6 +156,9 @@ pub fn parse_reset(text: &str, tz: Tz, now: DateTime<Utc>) -> Option<DateTime<Ut
         Some(local.with_timezone(&Utc))
     };
 
+    if let Some(year) = c.get(3) {
+        return build(year.as_str().parse().ok()?);
+    }
     let this_year = build(local_year)?;
     if this_year < now - Duration::days(1) {
         build(local_year + 1)
@@ -188,9 +214,9 @@ mod tests {
         assert_eq!(p.windows.len(), 3);
         let s = &p.windows[0];
         assert_eq!((s.kind.clone(), s.used_percent), (WindowKind::Session, 28));
-        assert_eq!(s.resets_at, utc(2026, 11, 10, 21, 10)); // London = GMT in November
+        assert_eq!(s.resets_at, Some(utc(2026, 11, 10, 21, 10))); // London = GMT in November
         assert_eq!(p.windows[1].kind, WindowKind::Weekly);
-        assert_eq!(p.windows[1].resets_at, utc(2026, 11, 15, 6, 0));
+        assert_eq!(p.windows[1].resets_at, Some(utc(2026, 11, 15, 6, 0)));
         assert_eq!(p.windows[2].kind, WindowKind::WeeklyModel("Fable".into()));
         assert_eq!(p.windows[2].used_percent, 0);
         assert!(
@@ -204,7 +230,7 @@ mod tests {
     fn parses_high_usage_output() {
         let p = parse_usage(HIGH, utc(2026, 11, 10, 15, 0)).unwrap();
         assert_eq!(p.windows[0].used_percent, 82);
-        assert_eq!(p.windows[0].resets_at, utc(2026, 11, 10, 16, 10));
+        assert_eq!(p.windows[0].resets_at, Some(utc(2026, 11, 10, 16, 10)));
     }
 
     #[test]
@@ -368,14 +394,8 @@ mod tests {
         assert_eq!((s.kind.clone(), s.used_percent), (WindowKind::Session, 16));
         assert_eq!((w.kind.clone(), w.used_percent), (WindowKind::Weekly, 32));
         // London is on GMT in November, so local time equals UTC.
-        assert_eq!(
-            s.resets_at,
-            Utc.with_ymd_and_hms(2026, 11, 26, 0, 19, 0).unwrap()
-        );
-        assert_eq!(
-            w.resets_at,
-            Utc.with_ymd_and_hms(2026, 11, 29, 5, 59, 0).unwrap()
-        );
+        assert_eq!(s.resets_at, Some(utc(2026, 11, 26, 0, 19)));
+        assert_eq!(w.resets_at, Some(utc(2026, 11, 29, 5, 59)));
     }
 
     #[test]
@@ -410,7 +430,7 @@ mod tests {
         let read: Vec<_> = parsed
             .windows
             .iter()
-            .map(|w| (w.kind.clone(), w.used_percent, w.resets_at))
+            .map(|w| (w.kind.clone(), w.used_percent, w.resets_at.unwrap()))
             .collect();
         // London is on GMT in December, so local time equals UTC.
         assert_eq!(
@@ -438,7 +458,7 @@ mod tests {
             let w = &line(progress).unwrap().windows[0];
             assert_eq!(w.kind, WindowKind::WeeklyModel("Opus".into()), "{progress}");
             assert_eq!(w.used_percent, 7, "{progress}");
-            assert_eq!(w.resets_at, utc(2026, 12, 27, 6, 0), "{progress}");
+            assert_eq!(w.resets_at, Some(utc(2026, 12, 27, 6, 0)), "{progress}");
         }
         for other in [
             "30% of extra usage · ",
@@ -449,6 +469,84 @@ mod tests {
             "1h of 5h ",
         ] {
             assert!(line(other).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_reset_in_the_next_year_is_printed_with_the_year() {
+        let text = include_str!("../../../../tests/fixtures/claude/usage/text_year_format.txt");
+        let parsed = parse_usage(text, utc(2026, 12, 29, 9, 40)).unwrap();
+        assert_eq!(parsed.unrecognized, Vec::<String>::new());
+        let resets: Vec<_> = parsed.windows.iter().filter_map(|w| w.resets_at).collect();
+        assert_eq!(resets, [utc(2026, 12, 29, 14, 20), utc(2027, 1, 3, 6, 0)]);
+    }
+
+    #[test]
+    fn a_printed_year_is_used_as_it_is() {
+        let tz: Tz = "UTC".parse().unwrap();
+        let now = utc(2026, 12, 29, 12, 0);
+        let next = Some(utc(2027, 1, 3, 6, 0));
+        for text in ["Jan 3, 2027, 6am", "Jan 3, 2027 at 6am", "Jan 3, 6am"] {
+            assert_eq!(parse_reset(text, tz, now), next, "{text}");
+        }
+        // Read a moment after the reset, in the new year: not moved on by another year.
+        let later = utc(2027, 1, 5, 0, 0);
+        assert_eq!(parse_reset("Jan 3, 2027, 6am", tz, later), next);
+        for bad in [
+            "Jan 3, 27, 6am",
+            "Jan 3 2027, 6am",
+            "Jan 3, 2027 6am",
+            "Jan 3, 2027",
+            "Feb 29, 2027, 6am",
+        ] {
+            assert_eq!(parse_reset(bad, tz, now), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_has_not_started_is_read_as_zero_without_a_reset_time() {
+        // The session line is as logged by the Windows app on 2026-12-29, before the first use of the day.
+        let text = "Current session: 0% used\n\
+                    Current week (all models): 1% used · day 3 of 7 · resets Jan 3, 2027, 6am (Europe/London)\n";
+        let p = parse_usage(text, utc(2026, 12, 29, 9, 8)).unwrap();
+        assert_eq!(p.unrecognized, Vec::<String>::new());
+        assert_eq!(
+            p.windows[0],
+            UsageWindow::not_started(WindowKind::Session, Provenance::Official)
+        );
+        assert_eq!(p.windows[1].resets_at, Some(utc(2027, 1, 3, 6, 0)));
+    }
+
+    #[test]
+    fn every_limit_may_be_not_started() {
+        let text = "Current session: 0% used\n\
+                    Current week (all models): 0% used\n\
+                    Current week (Fable): 0% used\n";
+        let p = parse_usage(text, utc(2026, 12, 29, 9, 8)).unwrap();
+        let kinds: Vec<_> = p.windows.iter().map(|w| w.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            [
+                WindowKind::Session,
+                WindowKind::Weekly,
+                WindowKind::WeeklyModel("Fable".into())
+            ]
+        );
+        assert!(p.windows.iter().all(UsageWindow::is_not_started));
+    }
+
+    #[test]
+    fn only_exactly_zero_percent_may_lack_a_reset_time() {
+        for bad in [
+            "Current session: 5% used",
+            "Current session: 100% used",
+            "Current session: 00% used",
+            "Current session: 0% used · resets soon",
+            "Current session: 0% used · 1m of 5h",
+            "Current session: 0% used of extra usage",
+            "Current month: 0% used",
+        ] {
+            assert!(parse_usage(bad, utc(2026, 12, 29, 9, 8)).is_err(), "{bad}");
         }
     }
 }

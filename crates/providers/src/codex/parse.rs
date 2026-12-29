@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(p.windows[0].used_percent, 25);
         assert_eq!(
             p.windows[0].resets_at,
-            Utc.timestamp_opt(1_779_459_394, 0).unwrap()
+            Some(Utc.timestamp_opt(1_779_459_394, 0).unwrap())
         );
         assert_eq!(p.windows[1].kind, WindowKind::Weekly);
         assert_eq!(p.windows[1].used_percent, 18);

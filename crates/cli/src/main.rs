@@ -94,11 +94,11 @@ fn print_table(st: &ProviderState) {
         println!("  plan: {plan}");
     }
     for w in &snap.windows {
-        let reset = w
-            .time_to_reset(now)
-            .map_or("reset time passed".to_owned(), |d| {
-                format!("resets in {}", format_countdown(d))
-            });
+        let reset = match w.time_to_reset(now) {
+            Some(d) => format!("resets in {}", format_countdown(d)),
+            None if w.is_not_started() => "not started".to_owned(),
+            None => "reset time passed".to_owned(),
+        };
         println!(
             "  {:<22} {:>3}%  {:<18} [{:?}]",
             w.kind.label(),

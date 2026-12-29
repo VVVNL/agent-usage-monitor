@@ -75,7 +75,9 @@ pub struct UsageWindow {
     pub kind: WindowKind,
     /// 0..=100. Values above 100 from a provider are clamped.
     pub used_percent: u8,
-    pub resets_at: DateTime<Utc>,
+    /// `None` when the window has not started: nothing used yet, so there is no reset time to give
+    /// (see [`UsageWindow::not_started`]). Never a stand-in for a reset time that could not be read.
+    pub resets_at: Option<DateTime<Utc>>,
     pub provenance: Provenance,
 }
 
@@ -89,9 +91,23 @@ impl UsageWindow {
         Self {
             kind,
             used_percent: used_percent.min(100) as u8,
-            resets_at,
+            resets_at: Some(resets_at),
             provenance,
         }
+    }
+
+    /// A window nobody has used yet: 0%, with no reset time until the first use opens it.
+    pub fn not_started(kind: WindowKind, provenance: Provenance) -> Self {
+        Self {
+            kind,
+            used_percent: 0,
+            resets_at: None,
+            provenance,
+        }
+    }
+
+    pub fn is_not_started(&self) -> bool {
+        self.resets_at.is_none()
     }
 
     pub fn remaining_percent(&self) -> u8 {
@@ -103,16 +119,17 @@ impl UsageWindow {
     }
 
     /// Time until reset, or `None` if the reset time has already passed
-    /// (the value is then out of date and must not be shown as current).
+    /// (the value is then out of date and must not be shown as current: see
+    /// [`is_expired`](Self::is_expired)) or the window has not started.
     pub fn time_to_reset(&self, now: DateTime<Utc>) -> Option<Duration> {
-        (self.resets_at - now)
+        (self.resets_at? - now)
             .to_std()
             .ok()
             .filter(|d| !d.is_zero())
     }
 
     pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
-        self.resets_at <= now
+        self.resets_at.is_some_and(|t| t <= now)
     }
 }
 
@@ -490,5 +507,25 @@ mod tests {
         let old = r#"{"provider":"Codex","windows":[],"plan":null,"fetched_at":"2026-12-01T10:00:00Z","unrecognized":[]}"#;
         let s: ProviderSnapshot = serde_json::from_str(old).unwrap();
         assert_eq!(s.reset_credits, None);
+    }
+
+    #[test]
+    fn a_window_that_has_not_started_is_current_and_has_no_countdown() {
+        let w = UsageWindow::not_started(WindowKind::Session, Provenance::Official);
+        assert!(w.is_not_started());
+        assert_eq!(w.used_percent, 0);
+        assert_eq!(w.time_to_reset(t(12, 0)), None);
+        assert!(!w.is_expired(t(12, 0)), "0% is a current value");
+        assert_eq!(crate::forecast::forecast(&w, t(12, 0)), None);
+    }
+
+    #[test]
+    fn windows_in_old_and_new_caches_load() {
+        let old = r#"{"kind":"Session","used_percent":5,"resets_at":"2026-12-29T14:20:00Z","provenance":"Official"}"#;
+        let w: UsageWindow = serde_json::from_str(old).unwrap();
+        assert!(!w.is_not_started());
+        let w = UsageWindow::not_started(WindowKind::Session, Provenance::Official);
+        let json = serde_json::to_string(&w).unwrap();
+        assert_eq!(serde_json::from_str::<UsageWindow>(&json).unwrap(), w);
     }
 }
